@@ -1,3 +1,26 @@
+## v1.6.65 — Upgrade-time default mod repair and Content navigation
+
+- Renamed the **sidebar** tab from **Mods** to **Content**. The Mods, Resource Packs, and Shaders category tabs remain unchanged and the internal `view-mods` routing is preserved.
+- After upgrading to v1.6.65, the launcher starts an **asynchronous background reconciliation** for the selected Minecraft edition and other editions that already have installed files or saved mod state. It does not download defaults into otherwise-unused empty instance folders, and it does not block the UI from opening. On normal startup, it also detects missing files for previously installed defaults.
+- The seven original removable Modrinth defaults are checked against the **actual installed JAR**, not just a saved `installed` marker. If a JAR is missing or the registry is stale, the launcher resolves an exact Minecraft version/loader match and restores the compatible version. Unsupported matches remain skipped; network failures retry later.
+- **Remove means Remove:** a default explicitly removed in the Content page remains opted out for that version. Mods missing through an interrupted installation, an old registry, or filesystem cleanup do not count as opt-outs. Manually reinstall an opted-out mod through Modrinth if you want it again.
+- On a launcher version upgrade, previously unavailable projects are rechecked once for newly compatible versions instead of staying behind the normal seven-day unsupported-result cache. On other startups, the existing network retry/cooldown settings apply.
+- No changes to the Built-In SpectorClient mod or Fabric API policy. Forge 1.8.9 still uses Forge-only matches and **never automatically downloads Fabric API**. Mods remain per-version. Account data, worlds, cosmetics, Microsoft login, Satellite, update delivery, and Windows/Linux/macOS build settings remain unchanged.
+
+**Verification:** `npm run verify:ui` includes the new v1.6.65 offline startup and reconciliation tests. Actual Modrinth downloads and native Electron/Minecraft launches still require real-device testing. An untouched v1.6.64 full-source ZIP is kept separately for rollback.
+
+---
+
+## v1.6.64 — Removable default Modrinth mods
+
+Seven user-selected Modrinth IDs are now **preinstalled on first use of a compatible Minecraft instance**, not protected Built-In mods: `7MoE34WK`, `AtOSAunf`, `AANobbMI`, `PtjYWJkn`, `EIa1eiMm`, `UlfKEvQE`, and `alhWWxax`. The launcher queries Modrinth for exact matching Minecraft version **and mod loader**, prefers latest stable matching release, and skips projects that do not publish a compatible JAR. Minecraft 1.8.9 continues to use Forge (no Fabric API); modern versions retain Fabric. Each game version has an independent mods folder and an opt-out state file in `launcher-data/default-mods-<version>.json`.
+
+On first launch or first opening the Mods page for a version, the launcher installs compatible defaults and required dependencies using its original Modrinth installer. Installed defaults appear with a **PREINSTALLED** tag and a normal **Remove** button. Removed defaults are never automatically reinstalled; users can reinstall them manually from Modrinth. An offline error is recorded for later retry instead of cancelling Minecraft. This does not add any default to the hardcoded Built-In/core list and does not change the existing app auto-updater.
+
+Test locally with `npm run verify:ui`, then `npm start`; internet-enabled Modrinth installations and actual Minecraft sessions still require testing. The entire prior v1.6.63 source and all existing mod settings, profiles, account features, and platform build definitions are preserved. To revert, use the separate untouched v1.6.63 full-source backup; do not reuse a published version tag.
+
+---
+
 ## v1.6.63 — user-provided Steve skin with draggable 3D preview
 
 - `src/assets/steve-default.png` contains the **exact user-uploaded 64x64 PNG bytes**, SHA-256 `026b457125b520ab384990254bbbf9cb3415f06c5335ee9de7074c7c5dc96f6b` (no cropping, recompression, or image re-encoding of the actual skin texture).

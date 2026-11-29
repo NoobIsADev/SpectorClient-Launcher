@@ -12,6 +12,8 @@ const { autoUpdater } = require('electron-updater');
 const WebSocket = require('ws');
 const { downloadSpectorJar, verifyFabricJar, verifyForgeJar, installVerifiedSpectorJar } = require('./spector-mod-network');
 const { FORGE_VERSION: LEGACY_FORGE_VERSION, ensureForgeUniversal } = require('./legacy-forge');
+const { DEFAULT_MODRINTH_PROJECTS, selectCompatibleVersion, createDefaultModManager } = require('./default-mods');
+const { findDefaultModStartupVersions } = require('./default-mod-startup');
 const { minecraftVersion, isMinecraft263, getCustomLaunchArguments, normalizeCustomJvmArgs, enforceFinalJvmArguments } = require('./launch-jvm');
 
 // Keep only one SpectorClient process alive. Multiple launcher processes can
@@ -2699,6 +2701,10 @@ async function prepareClient(gameVersion = DEFAULT_GAME_VERSION) {
     });
   }
   const spectorMod = await ensureSpectorMod(selectedVersion);
+  // Optional, removable Modrinth defaults. Only matching version/loader builds
+  // are installed; explicit removals persist and network errors cannot block play.
+  await defaultModManager.ensureVersion(selectedVersion, modLoaderFor(selectedVersion))
+    .catch((error) => log(`[Default mods] ${selectedVersion}: ${error.message}`, 'warn'));
   send('install-state', {
     step: 'Ready',
     text: spectorMod.skipped
@@ -2838,6 +2844,7 @@ async function listInstalledContent(gameVersion = DEFAULT_GAME_VERSION, contentT
       versionId: registered?.versionId ? String(registered.versionId) : '',
       iconUrl: registered?.iconUrl || '',
       dependency: Boolean(registered?.dependency),
+      preinstalled: Boolean(registered?.preinstalled),
       gameVersion: selectedVersion
     });
   }
@@ -3151,12 +3158,13 @@ async function resolveRequiredDependencyVersion(gameVersion, dep) {
   throw new Error('A required dependency is missing its Modrinth project/version ID.');
 }
 
-async function installModrinthContentVersion(gameVersion, contentType, version, { dependency = false, visited = new Set() } = {}) {
+async function installModrinthContentVersion(gameVersion, contentType, version, { dependency = false, visited = new Set(), blockedProjects = null, preinstalled = false } = {}) {
   const selectedVersion = normalizeGameVersion(gameVersion);
   const type = normalizeContentType(contentType);
   const config = getContentConfig(type);
   if (!version?.id) throw new Error('Invalid Modrinth version metadata.');
   const visitKey = `modrinth:${type}:${version.id}`;
+  if (blockedProjects?.has(String(version.project_id))) throw new Error(`Required dependency ${version.project_id} was removed by the user.`);
   if (visited.has(visitKey)) return null;
   visited.add(visitKey);
 
@@ -3169,7 +3177,7 @@ async function installModrinthContentVersion(gameVersion, contentType, version, 
     for (const dep of requiredDependencies) {
       const depVersion = await resolveRequiredDependencyVersion(selectedVersion, dep);
       send('mod-install-state', { state: 'dependency', projectId: version.project_id, dependencyProjectId: depVersion?.project_id || dep.project_id || '', gameVersion: selectedVersion, contentType: type, text: `Installing required dependency for ${selectedVersion}…` });
-      await installModrinthContentVersion(selectedVersion, 'mods', depVersion, { dependency: true, visited });
+      await installModrinthContentVersion(selectedVersion, 'mods', depVersion, { dependency: true, visited, blockedProjects });
     }
   }
 
@@ -3207,12 +3215,106 @@ async function installModrinthContentVersion(gameVersion, contentType, version, 
     source: 'modrinth', contentType: type, projectId: String(version.project_id), projectSlug: project?.slug || '',
     pageUrl: modrinthPageUrl(type, project?.slug || ''), title: project?.title || filename.replace(/\.(jar|zip)$/i, ''),
     iconUrl: project?.icon_url || '', filename, versionId: String(version.id), versionNumber: version.version_number || '',
-    dependency: Boolean(dependency), installedAt: previous?.installedAt || new Date().toISOString(), updatedAt: new Date().toISOString()
+    dependency: Boolean(dependency), preinstalled: Boolean(preinstalled || previous?.preinstalled),
+    installedAt: previous?.installedAt || new Date().toISOString(), updatedAt: new Date().toISOString()
   };
   if (key !== String(version.project_id) && registry[String(version.project_id)]?.source === 'modrinth') delete registry[String(version.project_id)];
   await saveContentRegistry(type, selectedVersion, registry);
   log(`${alreadyInstalled ? 'Verified' : 'Installed'} ${selectedVersion} Modrinth ${config.singular}: ${registry[key].title} ${registry[key].versionNumber}`);
   return registry[key];
+}
+
+// Installer state is separate from Content registry so manually removing a
+// preinstalled mod never causes it to be silently reinstalled on next launch.
+function defaultModStatePath(gameVersion) {
+  return launcherDataPath(`default-mods-${normalizeGameVersion(gameVersion)}.json`);
+}
+
+const defaultModManager = createDefaultModManager({
+  readState: async (gameVersion) => {
+    try { return JSON.parse(await fsp.readFile(defaultModStatePath(gameVersion), 'utf8')); }
+    catch (error) { if (error.code === 'ENOENT') return {}; throw error; }
+  },
+  writeState: async (gameVersion, state) => {
+    const target = defaultModStatePath(gameVersion);
+    const temp = `${target}.tmp`;
+    await fsp.mkdir(path.dirname(target), { recursive: true });
+    await fsp.writeFile(temp, JSON.stringify(state, null, 2));
+    await fsp.rename(temp, target);
+  },
+  findInstalled: async (gameVersion, projectId) => {
+    const registry = await loadModRegistry(gameVersion);
+    const entry = registryEntryFor(registry, 'mods', 'modrinth', projectId);
+    if (!entry?.filename) return { present: false, wasRegistered: false };
+    const filename = path.basename(entry.filename);
+    const present = await fsp.stat(path.join(getModsDir(gameVersion), filename))
+      .then((stat) => stat.isFile() && stat.size > 0).catch(() => false);
+    return { present, wasRegistered: true };
+  },
+  resolveVersion: async (gameVersion, loader, projectId) => {
+    const params = new URLSearchParams({
+      loaders: JSON.stringify([loader]), game_versions: JSON.stringify([gameVersion]), include_changelog: 'false'
+    });
+    const versions = await request(`${MODRINTH_API}/project/${encodeURIComponent(projectId)}/version?${params.toString()}`);
+    return selectCompatibleVersion(versions, gameVersion, loader);
+  },
+  installVersion: async (gameVersion, version, { blockedProjects }) => {
+    await installModrinthContentVersion(gameVersion, 'mods', version, {
+      preinstalled: true, blockedProjects, visited: new Set()
+    });
+  },
+  markPreinstalled: async (gameVersion, projectId) => {
+    const registry = await loadModRegistry(gameVersion);
+    const entry = registryEntryFor(registry, 'mods', 'modrinth', projectId);
+    if (!entry || entry.preinstalled) return;
+    entry.preinstalled = true;
+    await saveModRegistry(gameVersion, registry);
+  },
+  report: ({ version, projectId, type, text }) => {
+    log(`[Default mods] ${text}`, type === 'error' ? 'warn' : 'launcher');
+    send('mod-install-state', {
+      state: `default-${type}`, projectId, gameVersion: version,
+      contentType: 'mods', provider: 'modrinth', text
+    });
+    if (type === 'installing' && gameLaunchInProgress) send('install-state', { step: 'Default mods', text, gameVersion: version });
+  }
+});
+
+// Reconcile removable Modrinth defaults after an in-place launcher upgrade,
+// including previously used instances that the user does not currently have
+// selected. The work runs in the background; it never delays the UI startup.
+async function reconcileDefaultModsAfterStartup() {
+  await ensureDirs();
+  const settings = await loadSettings();
+  const gameVersions = Object.keys(CLIENT_PROFILES);
+  const candidates = await findDefaultModStartupVersions({
+    gameVersions,
+    selectedVersion: normalizeGameVersion(settings.selectedGameVersion),
+    getInstanceRoot,
+    getRegistryPath: getModRegistryPath,
+    getDefaultStatePath: defaultModStatePath
+  });
+  const markerPath = launcherDataPath('default-mods-startup-version.json');
+  let lastVersion = '';
+  try { lastVersion = JSON.parse(await fsp.readFile(markerPath, 'utf8')).launcherVersion || ''; }
+  catch (error) { if (error?.code !== 'ENOENT') log(`[Default mods] Ignoring invalid startup version marker: ${error.message}`, 'debug'); }
+  const recheckUnavailable = lastVersion !== app.getVersion();
+  for (const version of candidates) {
+    // Avoid modifying the active game's mods directory while it's running.
+    // The normal preparation path already scans defaults before spawning Java.
+    if (activeGameVersion === version && activeGameProcess?.exitCode == null) continue;
+    if (gameLaunchInProgress) continue;
+    try {
+      await defaultModManager.ensureVersion(version, modLoaderFor(version), { recheckUnavailable });
+    } catch (error) {
+      log(`[Default mods] Startup reconciliation for ${version} failed: ${error.message}`, 'warn');
+    }
+  }
+  // This records the launcher version, not whether downloads succeeded.
+  // Individual download errors retry through the regular per-project cooldown.
+  const temp = `${markerPath}.tmp`;
+  await fsp.writeFile(temp, JSON.stringify({ launcherVersion: app.getVersion(), checkedAt: new Date().toISOString(), gameVersions: candidates }, null, 2));
+  await fsp.rename(temp, markerPath);
 }
 
 async function installModrinthContent(gameVersion, contentType, projectId) {
@@ -3343,8 +3445,12 @@ async function removeInstalledContent(gameVersion, contentType, filename) {
     if (isCoreModFilename(safeName, selectedVersion)) throw new Error('SpectorClient and any version-specific required core mods cannot be removed here.');
   }
   const directory = getContentDir(type, selectedVersion);
-  await fsp.rm(path.join(directory, safeName), { force: true, recursive: true });
   const registry = await loadContentRegistry(type, selectedVersion);
+  const removedEntry = Object.values(registry).find((item) => item?.filename === safeName);
+  if (type === 'mods' && removedEntry?.source === 'modrinth' && DEFAULT_MODRINTH_PROJECTS.includes(String(removedEntry.projectId))) {
+    await defaultModManager.markRemoved(selectedVersion, String(removedEntry.projectId));
+  }
+  await fsp.rm(path.join(directory, safeName), { force: true, recursive: true });
   for (const [key, item] of Object.entries(registry)) {
     if (item?.filename === safeName) delete registry[key];
   }
@@ -3813,6 +3919,8 @@ ipcMain.handle('content:list', async (_event, gameVersion, contentType) => {
   const selectedVersion = normalizeGameVersion(gameVersion);
   const type = normalizeContentType(contentType);
   if (type === 'mods' && isFabricClient(selectedVersion)) await ensureFabricApi(selectedVersion, { silent: true }).catch((error) => log(`Fabric API ${selectedVersion} content-list update check failed: ${error.message}`, 'debug'));
+  if (type === 'mods') await defaultModManager.ensureVersion(selectedVersion, modLoaderFor(selectedVersion))
+    .catch((error) => log(`[Default mods] Content initialization failed: ${error.message}`, 'warn'));
   return listInstalledContent(selectedVersion, type);
 });
 ipcMain.handle('content:search', async (_event, gameVersion, contentType, provider, query, page) => searchContent(gameVersion, contentType, provider, query, page));
@@ -3821,7 +3929,12 @@ ipcMain.handle('content:install', async (_event, gameVersion, contentType, provi
 ipcMain.handle('content:remove', async (_event, gameVersion, contentType, filename) => removeInstalledContent(gameVersion, contentType, filename));
 
 // Backward-compatible Modrinth mod IPC names used by older renderer builds.
-ipcMain.handle('mods:list', async (_event, gameVersion) => listInstalledContent(gameVersion, 'mods'));
+ipcMain.handle('mods:list', async (_event, gameVersion) => {
+  const selectedVersion = normalizeGameVersion(gameVersion);
+  await defaultModManager.ensureVersion(selectedVersion, modLoaderFor(selectedVersion))
+    .catch((error) => log(`[Default mods] ${error.message}`, 'warn'));
+  return listInstalledContent(selectedVersion, 'mods');
+});
 ipcMain.handle('mods:search', async (_event, gameVersion, query, page) => searchModrinthContent(gameVersion, 'mods', query, page));
 ipcMain.handle('mods:statuses', async (_event, gameVersion, projectIds) => getContentStatuses(gameVersion, 'mods', 'modrinth', projectIds));
 ipcMain.handle('mods:install', async (_event, gameVersion, projectId) => installModrinthProject(gameVersion, projectId));
@@ -4247,6 +4360,13 @@ app.whenReady().then(async () => {
       ensureFabricApi(gameVersion, { silent: true }).catch((error) => log(`Fabric API ${gameVersion} startup update check failed: ${error.message}`, 'debug'));
     }
   }, 1200);
+
+  // On upgrade, repair missing removable defaults for selected and previously
+  // used Minecraft editions. Compatible builds only; explicit Remove opt-outs
+  // remain respected. Never wait for network traffic before showing the UI.
+  setTimeout(() => {
+    void reconcileDefaultModsAfterStartup().catch((error) => log(`[Default mods] Startup scan failed: ${error.message}`, 'warn'));
+  }, 3200).unref?.();
 
   // Connect the social rail after the main launcher is visible. Authentication
   // reuses the selected Minecraft account and does not require another prompt

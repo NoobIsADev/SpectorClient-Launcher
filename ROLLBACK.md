@@ -1,3 +1,15 @@
+## v1.6.65 rollback
+
+The complete original v1.6.64 source is preserved as a separate ZIP. v1.6.65 does not remove Minecraft saves or installed user content; it only performs version-filtered, removable default-mod reconciliation and renames the sidebar tab to Content. Per-version `launcher-data/default-mods-<version>.json` state remains compatible with v1.6.64, including opt-outs. To revert the launcher, extract the v1.6.64 source into a separate folder; do not delete `APPDATA/spectorclient` or reuse a published GitHub release tag.
+
+---
+
+## v1.6.64 rollback
+
+Complete v1.6.63 source is saved separately. The added default-Modrinth installer stores per-version opt-out markers in launcher-data and uses the existing per-instance mods folders. No user files are deleted by this source update. Revert to v1.6.63 source if desired; the old runtime ignores these new marker files. Do not overwrite game folders or user saves when rolling back.
+
+---
+
 ## v1.6.63 rollback
 
 The previous complete Electron-only v1.6.62 source remains available in Google Drive. Reverting to that full ZIP restores the prior Steve artwork and previous 3D input styling. This update does not modify game directories, accounts, saves, settings, mods, or player data.

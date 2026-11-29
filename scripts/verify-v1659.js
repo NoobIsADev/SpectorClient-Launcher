@@ -174,6 +174,9 @@ async function exerciseLoaderRouting() {
     ensureFabricApi: async () => { throw new Error('Fabric API must NEVER be requested for 1.8.9'); },
     ensureForgeUniversal: async () => ({ forgePath: '/instances/1.8.9/forge/forge-universal.jar', forgeVersion: FORGE_VERSION }),
     ensureSpectorMod: async () => ({ skipped: false }),
+    // Preinstalled defaults have dedicated v1.6.64 tests; stub network seeding
+    // while verifying the original Forge/Java 8 preparation branch.
+    defaultModManager: { ensureVersion: async () => ({ installed: [], unsupported: [] }) },
     request: async () => [],
     MODRINTH_API: 'https://api.modrinth.com/v2'
   });

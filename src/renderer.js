@@ -1495,7 +1495,7 @@ function renderInstalledMods() {
     const icon = item.iconUrl
       ? `<img class="mod-icon" src="${escapeHtml(item.iconUrl)}" alt="" />`
       : `<div class="mod-icon">${escapeHtml((item.title || item.filename).slice(0, 1).toUpperCase())}</div>`;
-    const tags = `${item.core ? '<span class="core-pill">CORE</span>' : ''}${item.dependency ? '<span class="dep-pill">DEPENDENCY</span>' : ''}`;
+    const tags = `${item.core ? '<span class="core-pill">CORE</span>' : ''}${item.dependency ? '<span class="dep-pill">DEPENDENCY</span>' : ''}${item.preinstalled && !item.core ? '<span class="dep-pill">PREINSTALLED</span>' : ''}`;
     const detail = [item.versionNumber, item.size ? formatBytes(item.size) : item.directory ? 'Folder' : '', item.filename].filter(Boolean).join(' • ');
     let actions = isBuiltInContentItem(item) ? '<span class="core-pill built-in-status">Built-In</span>' : '';
     if (!isBuiltInContentItem(item)) {

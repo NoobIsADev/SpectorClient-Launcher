@@ -9,7 +9,7 @@ const vm = require('node:vm');
 const root = path.join(__dirname, '..');
 const read = p => fs.readFileSync(path.join(root,p),'utf8');
 const pkg=require('../package.json');
-assert.equal(pkg.version,'1.6.63');
+assert(Number(pkg.version.split('.')[2]) >= 63, 'v1.6.63 skin features remain in newer releases');
 assert(pkg.scripts['verify:ui'].includes('verify-v1663.js'));
 
 const skin=fs.readFileSync(path.join(root,'src/assets/steve-default.png'));
