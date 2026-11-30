@@ -3,7 +3,7 @@ const hasStylesheet = require('./stylesheet-contract');
 // v1.6.63: source-level regression for exact user-supplied signed-out skin
 // and the SAME draggable skinview3d canvas used for signed-in account skins.
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
+const fs = require('./source-fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const vm = require('node:vm');

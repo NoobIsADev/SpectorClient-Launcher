@@ -49,6 +49,7 @@ jobs:
           node --check scripts/prepare-secrets.js
           npm run build:ui
           npm run verify:ui
+          npm run verify:line-endings
 
       - name: Build Windows updater artifacts
         run: npm run release:win
@@ -121,6 +122,7 @@ jobs:
           node --check scripts/prepare-secrets.js
           npm run build:ui
           npm run verify:ui
+          npm run verify:line-endings
 
       - name: Build Linux AppImage updater artifacts
         run: npm run release:linux
@@ -206,6 +208,7 @@ jobs:
           node --check scripts/prepare-secrets.js
           npm run build:ui
           npm run verify:ui
+          npm run verify:line-endings
 
       - name: Build signed macOS universal DMG + updater ZIP
         if: env.MAC_CSC_LINK != ''

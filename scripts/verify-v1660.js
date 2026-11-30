@@ -3,7 +3,7 @@ const hasStylesheet = require('./stylesheet-contract');
 // v1.6.60: inline Play/Mods dropdowns replace both full-page version choosers.
 // No network, Electron runtime, or third-party dependency required.
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
+const fs = require('./source-fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const crypto = require('node:crypto');

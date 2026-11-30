@@ -1,6 +1,6 @@
 const hasStylesheet = require('./stylesheet-contract');
 // New v1.6.45 UI regression checks. No dependencies needed.
-const fs = require('node:fs');
+const fs = require('./source-fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
 const root = path.resolve(__dirname, '..');

@@ -1,7 +1,7 @@
 const hasStylesheet = require('./stylesheet-contract');
 // Regression suite for the v1.6.46 Play character + Content/Settings refinements.
 // This verifies the source-level wiring without requiring Microsoft credentials.
-const fs = require('node:fs');
+const fs = require('./source-fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
 const root = path.resolve(__dirname, '..');

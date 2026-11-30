@@ -1,6 +1,6 @@
 const hasStylesheet = require('./stylesheet-contract');
 // Regression suite for SpectorClient Launcher v1.6.47, compact Versions UI.
-const fs = require('node:fs');
+const fs = require('./source-fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
 const root = path.resolve(__dirname, '..');

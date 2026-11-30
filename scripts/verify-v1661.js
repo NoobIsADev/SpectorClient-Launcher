@@ -2,7 +2,7 @@ const hasStylesheet = require('./stylesheet-contract');
 'use strict';
 // v1.6.61: Content header actions + shared saves/config migration, pure Node tests.
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
+const fs = require('./source-fs');
 const fsp = require('node:fs/promises');
 const path = require('node:path');
 const os = require('node:os');

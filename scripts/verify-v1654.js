@@ -3,7 +3,7 @@
 // boundary and within the original, mutable MCLC spawn argument array.
 // This is an offline source/behavior test, not a claim of a live Minecraft run.
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
+const fs = require('./source-fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const { EventEmitter } = require('node:events');

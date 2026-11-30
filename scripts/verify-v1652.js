@@ -2,7 +2,7 @@
 // official mod download (does not use the public website or Electron).
 'use strict';
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
+const fs = require('./source-fs');
 const fsp = require('node:fs/promises');
 const http = require('node:http');
 const path = require('node:path');

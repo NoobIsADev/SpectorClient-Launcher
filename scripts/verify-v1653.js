@@ -3,7 +3,7 @@
 // mocked MCLC process, and verify command-line mutation at the spawn boundary.
 // No network, Microsoft login, Electron, or real Minecraft installation needed.
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
+const fs = require('./source-fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const { EventEmitter } = require('node:events');
