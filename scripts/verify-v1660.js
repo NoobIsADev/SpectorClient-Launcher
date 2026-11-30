@@ -1,3 +1,4 @@
+const hasStylesheet = require('./stylesheet-contract');
 'use strict';
 // v1.6.60: inline Play/Mods dropdowns replace both full-page version choosers.
 // No network, Electron runtime, or third-party dependency required.
@@ -16,7 +17,7 @@ const pkg = require('../package.json');
 assert(Number(pkg.version.split('.').at(-1)) >= 60, 'v1.6.60 dropdown behavior must be preserved');
 assert(pkg.scripts['verify:ui'].includes('node scripts/verify-v1659.js'), 'Forge and Java 8 regression coverage must persist');
 assert(pkg.scripts['verify:ui'].includes('node scripts/verify-v1660.js'));
-assert(html.includes('<link rel="stylesheet" href="refinements-v1660.css" />'), 'New dropdown theme stylesheet must load');
+assert(hasStylesheet(html, 'refinements-v1660.css'), 'New dropdown theme stylesheet must load');
 assert(!html.includes('id="view-versions"') && !html.includes('data-view="versions"'), 'Versions page and sidebar entry must be removed');
 assert(!html.includes('id="modVersionChooser"') && !html.includes('class="mod-version-grid"'), 'Full-sized Mods version picker must be removed');
 for (const id of ['playBtn','versionBtn','selectedVersionLabel','playVersionMenu','changeModVersionBtn','modsVersionMenu','modManagerContent','modSearchResults','modInstalledPanel','view-home','view-mods','settingsSelectedVersion']) {

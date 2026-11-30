@@ -47,6 +47,8 @@ jobs:
           node --check src/logs.js
           node --check scripts/fetch-brand.js
           node --check scripts/prepare-secrets.js
+          npm run build:ui
+          npm run verify:ui
 
       - name: Build Windows updater artifacts
         run: npm run release:win
@@ -117,6 +119,8 @@ jobs:
           node --check src/logs.js
           node --check scripts/fetch-brand.js
           node --check scripts/prepare-secrets.js
+          npm run build:ui
+          npm run verify:ui
 
       - name: Build Linux AppImage updater artifacts
         run: npm run release:linux
@@ -200,6 +204,8 @@ jobs:
           node --check src/logs.js
           node --check scripts/fetch-brand.js
           node --check scripts/prepare-secrets.js
+          npm run build:ui
+          npm run verify:ui
 
       - name: Build signed macOS universal DMG + updater ZIP
         if: env.MAC_CSC_LINK != ''

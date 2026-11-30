@@ -1,6 +1,13 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('launcher', {
+  getDownloads: () => ipcRenderer.invoke('downloads:list'),
+  clearDownloads: () => ipcRenderer.invoke('downloads:clear'),
+  retryDownload: (id) => ipcRenderer.invoke('downloads:retry', id),
+  saveAppearance: (preferences) => ipcRenderer.invoke('appearance:save', preferences),
+  chooseBackground: () => ipcRenderer.invoke('appearance:choose-background'),
+  onDownloads: (callback) => ipcRenderer.on('downloads-changed', (_event, data) => callback(data)),
+  onAppearanceChanged: (callback) => ipcRenderer.on('appearance-changed', (_event, data) => callback(data)),
   getSettings: () => ipcRenderer.invoke('settings:get'),
   saveSettings: (settings) => ipcRenderer.invoke('settings:save', settings),
   setTheme: (theme) => ipcRenderer.invoke('appearance:set-theme', theme),

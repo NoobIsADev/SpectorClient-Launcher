@@ -5,6 +5,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { PNG } = require('pngjs');
 const { centerVisibleArtwork } = require('./center-logo-artwork');
+const { writeWindowsIcons } = require('./windows-icons');
 const { version: LAUNCHER_VERSION } = require('../package.json');
 
 const BRAND_URL = 'https://i.imgur.com/nP9aVFe.png';
@@ -123,7 +124,7 @@ async function prepareLogo() {
   }
 
   await fsp.writeFile(BUILD_PNG_PATH, png);
-  await fsp.rm(OLD_ICO_PATH, { force: true });
+  await writeWindowsIcons(png);
   process.stdout.write(`Desktop icon source prepared: ${BUILD_PNG_PATH}\n`);
 }
 

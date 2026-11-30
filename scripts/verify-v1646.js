@@ -1,3 +1,4 @@
+const hasStylesheet = require('./stylesheet-contract');
 // Regression suite for the v1.6.46 Play character + Content/Settings refinements.
 // This verifies the source-level wiring without requiring Microsoft credentials.
 const fs = require('node:fs');
@@ -10,7 +11,7 @@ const html = read('src/index.html');
 const renderer = read('src/renderer.js');
 const css = read('src/refinements-v1646.css');
 assert(Number(pkg.version.split('.')[2]) >= 46, 'Requires the complete v1.6.46 baseline or newer');
-assert(html.includes('<link rel="stylesheet" href="refinements-v1646.css" />'), 'Refinement stylesheet must load last');
+assert(hasStylesheet(html, 'refinements-v1646.css'), 'Refinement stylesheet must load last');
 assert(html.includes('<script src="../node_modules/skinview3d/bundles/skinview3d.bundle.js"></script>'), 'Original 3D preview runtime is required');
 for (const id of ['skinPlaceholder','skinViewerCanvas','playerSkinFallback','homeAccountName', 'changeModVersionBtn']) {
   assert(html.includes(`id="${id}"`), `Missing required player or version control ${id}`);

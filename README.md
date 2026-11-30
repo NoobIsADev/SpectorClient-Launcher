@@ -1,3 +1,58 @@
+## v1.6.70 — Presence header alignment
+
+Replaced the Friends-header close and dropdown text glyphs with SVG icons. The status dot, label, chevron and close icon now use an explicit shared center line. Opening the dropdown rotates its chevron without shifting it vertically. Other v1.6.69 features and settings remain.
+
+---
+
+## v1.6.69 — Streamlined content, downloads and settings
+
+- Each content install now uses one named activity row. Its file transfer updates that same row; it no longer creates an extra Content/version entry. Task artwork comes from the mod provider, and launcher-update rows use the normal SpectorClient logo. Retry still reruns the whole install; concurrent file transfers to the same destination remain shared.
+- Removed per-item Minecraft/loader pills in Content and moved download totals into their place. The Change version trigger now sizes to its text and chevron.
+- Removed layout density and the launcher theme picker. The launcher uses comfortable spacing and the Classic palette, including when loading older saved settings. The accent override remains available.
+- Background selection/reset controls now share a button style. UI scale, background dimming and volume share the same native slider design.
+- Removed sound preview. Hover sounds are enabled on upgrade by default; the hover toggle, volume control and global sound mute remain available. Explicit hover choices saved after this migration are respected.
+- Packaged updater settings are parsed as YAML rather than checked with fragile line patterns; release feed identity is still verified. The built Windows app includes its updater metadata.
+
+Validated with provider installer-body tests, original launcher regression checks, isolated real-main persistence/migration tests, and Electron UI checks for task artwork, removed settings, compact version controls, matching sliders/buttons, and responsive layouts. Live gameplay and installed-to-installed auto-update are not exercised here. No release has been published.
+
+---
+
+## v1.6.68 — Alignment and Windows branding fixes
+
+Removed the added S badge beside the wordmark. Centered the player horizontally on the home canvas. Corrected Satellite tab/count alignment, tab-row height, Add search spacing and matching control heights, avatar/text spacing, content icon columns and text gaps, content action alignment, and control spacing. Added a multi-resolution Windows ICO for executable/installer icons and explicit running-window/taskbar icon identity using an external icon resource. Existing Electron functionality and updater identity remain.
+
+Layout validation measures element bounds at 1240×760, 820×560, 80% zoom, and 125% zoom. Run npm run verify:layout. Platform filesystem checks remain as documented below. No release has been published.
+
+---
+
+## v1.6.67 — Clean home background
+
+Removed the added headline, tagline, descriptive copy, Explore content shortcut, Java edition/version badge, readiness label, and rotation hint from the home background. The refreshed Sign In/Play and version controls, original status text, draggable character, background, and other v1.6.66 features remain.
+
+---
+
+## v1.6.66 — Electron visual refresh
+
+This update stays on Electron. The original game launch stack, four Minecraft editions, account system, content providers, default mods, Satellite, Java management, logs, themes, and updater identity remain in place.
+
+- Redesigned Home with the original landscape, draggable character, and joined Play/version controls.
+- Consistent colors, spacing, typography, navigation, content cards, compatibility badges, image fallbacks, and loading skeletons. The original UI foundations are bundled into one loaded stylesheet, followed by the modern design system.
+- Collapsible desktop Satellite panel; responsive drawer, presence indicators, session unread badges, and existing messaging/request controls.
+- Download/activity center with actual file, Java, game preparation, content, and launcher-update progress. Failed Java/content operations can retry their original operation. History is in memory for this launcher session. Automatic launcher updates retain the existing safety checks and notifications.
+- Appearance preferences: comfortable/compact layout, optional accent override, live background dimming, and a local PNG/JPEG/WebP background (up to 3 MB). Original artwork remains byte-identical. These controls save automatically; existing general settings and audio controls use Save settings.
+- Softer filtered Web Audio taps and short two-tone launch/success/error cues. Hover sounds are opt-in. Volume and sound-disable controls remain functional.
+- Reduced-motion support, visible keyboard focus, a keyboard-accessible Downloads dialog, and smaller-window layouts.
+
+Run locally: `npm ci`, then `npm start`. Edit `src/modern.css` and run `npm run build:ui` to rebuild the consolidated `src/ui.css`. Existing branding/release commands also rebuild it automatically.
+
+Validation: all 23 regression scripts passed on Windows, including preservation of 152 original element IDs, 54 Electron invoke APIs, updater identity/feed, original image hashes, launch simulations, mod compatibility, and download retry/concurrency tests. Electron UI tests passed with isolated fixture data for Home, Accounts, Content, Settings, version menus, Downloads, themes, density, custom backgrounds, audio initialization, Satellite badges, 820×560 sizing, and reduced motion. An actual main-process smoke test verified isolated settings writes, appearance IPC, activity snapshots, and detached logs. POSIX symlink scenarios require a POSIX host; native Windows junction scenarios passed.
+
+Not validated here: live Microsoft login, real Minecraft gameplay, live Satellite service/content installs, Linux/macOS runtime, or an installed-to-installed auto-update. The included Windows installer is a local build; no release has been published. Existing Electron users receive this version only after the normal release artifacts are published to the existing GitHub feed.
+
+Tests: `npm run verify:ui`, `npm run verify:electron`, and `node scripts/verify-main-smoke.cjs`. UI tests use isolated QA data and sample accounts; they never use real player accounts. The source archive excludes dependencies, build output, and test profiles. Keep your original v1.6.65 ZIP for rollback.
+
+---
+
 ## v1.6.65 — Upgrade-time default mod repair and Content navigation
 
 - Renamed the **sidebar** tab from **Mods** to **Content**. The Mods, Resource Packs, and Shaders category tabs remain unchanged and the internal `view-mods` routing is preserved.

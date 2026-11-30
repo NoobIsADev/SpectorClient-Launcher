@@ -1,3 +1,4 @@
+const hasStylesheet = require('./stylesheet-contract');
 // Regression suite for SpectorClient Launcher v1.6.47, compact Versions UI.
 const fs = require('node:fs');
 const path = require('node:path');
@@ -9,7 +10,7 @@ const html = read('src/index.html');
 const js = read('src/renderer.js');
 const css = read('src/refinements-v1647.css');
 assert(/^1\.6\.(?:4[7-9]|[5-9]\d|\d{3,})$/.test(pkg.version), 'v1.6.47 or later keeps compact version UI');
-assert(html.includes('<link rel="stylesheet" href="refinements-v1647.css" />'), 'Compact card CSS must load after old styles');
+assert(hasStylesheet(html, 'refinements-v1647.css'), 'Compact card CSS must load after old styles');
 assert(!html.includes('version-feature-list'), 'Remove checklist entirely');
 assert(!html.includes('version-path-details'), 'Remove long mods directory area');
 assert(!html.includes('MODS DIRECTORY'), 'No long mods directory label');

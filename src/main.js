@@ -1,5 +1,9 @@
 const { app, BrowserWindow, ipcMain, shell, dialog, nativeImage, Notification, session } = require('electron');
 const path = require('path');
+const { createDownloadTracker } = require('./download-tracker');
+const { normalizeAppearance } = require('./appearance');
+const { configureWindowBranding } = require('./window-branding');
+const { validateUpdateConfig } = require('./update-config');
 const fs = require('fs');
 const fsp = require('fs/promises');
 const crypto = require('crypto');
@@ -75,6 +79,7 @@ let mainWindow;
 let logWindow;
 const logBuffer = [];
 const MAX_LOG_LINES = 2500;
+const downloads = createDownloadTracker((snapshot) => send('downloads-changed', snapshot));
 let activeGameProcess = null;
 let activeGameVersion = null;
 let activeGameServerAddress = null;
@@ -200,6 +205,13 @@ function defaultSettings() {
     soundsEnabled: true,
     soundVolume: 42,
     theme: 'classic',
+    layoutDensity: 'comfortable',
+    accentColor: '',
+    backgroundDim: 35,
+    customBackground: '',
+    friendsCollapsed: false,
+    hoverSounds: true,
+    hoverSoundDefaultVersion: 1,
     socialPresenceMode: 'online',
     accounts: []
   };
@@ -980,7 +992,7 @@ async function ensureManagedJava(major, { force = false } = {}) {
   }
 
   if (!javaInstallPromises.has(major)) {
-    javaInstallPromises.set(major, installManagedJava(major).finally(() => javaInstallPromises.delete(major)));
+    javaInstallPromises.set(major, downloads.run('java:' + major, 'Java ' + major, 'java', () => installManagedJava(major)).finally(() => javaInstallPromises.delete(major)));
   }
   return javaInstallPromises.get(major);
 }
@@ -1036,6 +1048,9 @@ async function loadSettings() {
       ...parsed,
       selectedGameVersion: normalizeGameVersion(parsed.selectedGameVersion),
       socialPresenceMode: normalizeSocialPresenceMode(parsed.socialPresenceMode),
+      theme: 'classic',
+      layoutDensity: 'comfortable',
+      hoverSounds: parsed.hoverSoundDefaultVersion === 1 ? parsed.hoverSounds !== false : true,
       accounts: Array.isArray(parsed.accounts) ? parsed.accounts : []
     };
   } catch {
@@ -1047,6 +1062,8 @@ async function saveSettings(settings) {
   const safe = { ...defaultSettings(), ...settings };
   safe.selectedGameVersion = normalizeGameVersion(safe.selectedGameVersion);
   safe.socialPresenceMode = normalizeSocialPresenceMode(safe.socialPresenceMode);
+  Object.assign(safe, normalizeAppearance(safe));
+  safe.theme = 'classic';
   delete safe.gameDirectory;
   delete safe.clientId;
   delete safe.selectedVersion;
@@ -1122,6 +1139,7 @@ async function refreshWindowIcon() {
     if (mainWindow && !mainWindow.isDestroyed()) {
       const icon = nativeImage.createFromPath(BRAND_IMAGE_PATH);
       if (!icon.isEmpty()) mainWindow.setIcon(icon);
+      configureWindowBranding(mainWindow);
     }
   } catch (error) {
     log(`Could not cache SpectorClient logo: ${error.message}`, 'debug');
@@ -1148,6 +1166,7 @@ function createWindow() {
     }
   });
 
+  configureWindowBranding(mainWindow);
   mainWindow.loadFile(path.join(__dirname, 'index.html'));
   mainWindow.once('ready-to-show', async () => {
     const settings = await loadSettings();
@@ -1224,7 +1243,7 @@ function createWindow() {
 }
 
 function normalizeLauncherTheme(value) {
-  return ['classic', 'classic-pink', 'crimson', 'prince'].includes(value) ? value : 'classic';
+  return 'classic';
 }
 
 function logWindowBackground(theme) {
@@ -1240,6 +1259,9 @@ function pushThemeToLogWindow(theme) {
   const normalized = normalizeLauncherTheme(theme);
   logWindow.setBackgroundColor(logWindowBackground(normalized));
   logWindow.webContents.send('theme-changed', normalized);
+  loadSettings().then(settings => {
+    if (logWindow && !logWindow.isDestroyed()) logWindow.webContents.send('appearance-changed', normalizeAppearance(settings));
+  }).catch(error => log('Could not synchronize log appearance: ' + error.message, 'debug'));
 }
 
 function createLogWindow(theme = 'classic') {
@@ -1269,6 +1291,7 @@ function createLogWindow(theme = 'classic') {
     }
   });
 
+  configureWindowBranding(logWindow);
   logWindow.loadFile(path.join(__dirname, 'logs.html'));
   logWindow.webContents.once('did-finish-load', () => pushThemeToLogWindow(normalizedTheme));
   logWindow.once('ready-to-show', () => {
@@ -1314,6 +1337,9 @@ function makeIpcSafe(value, seen = new WeakSet()) {
 }
 
 function send(channel, payload) {
+  downloads.observe(channel, payload);
+  if (channel === 'update-state') downloads.updater(payload);
+  if (channel === 'game-state') downloads.game(payload);
   if (!mainWindow || mainWindow.isDestroyed()) return;
   try {
     mainWindow.webContents.send(channel, makeIpcSafe(payload));
@@ -1697,12 +1723,7 @@ function verifyPackagedUpdateConfig() {
   const configPath = path.join(process.resourcesPath, 'app-update.yml');
   try {
     const config = fs.readFileSync(configPath, 'utf8');
-    const providerOk = /(?:^|\n)provider:\s*github\s*(?:\n|$)/i.test(config);
-    const ownerOk = new RegExp(`(?:^|\n)owner:\s*[\"']?${UPDATE_REPO_OWNER}[\"']?\s*(?:\n|$)`, 'i').test(config);
-    const repoOk = new RegExp(`(?:^|\n)repo:\s*[\"']?${UPDATE_REPO_NAME}[\"']?\s*(?:\n|$)`, 'i').test(config);
-    if (!providerOk || !ownerOk || !repoOk) {
-      throw new Error(`app-update.yml does not point to ${UPDATE_REPO_OWNER}/${UPDATE_REPO_NAME}`);
-    }
+    validateUpdateConfig(config, UPDATE_REPO_OWNER, UPDATE_REPO_NAME);
     log(`[Updater] Packaged update configuration verified: ${UPDATE_REPO_OWNER}/${UPDATE_REPO_NAME}.`, 'updater');
     return true;
   } catch (error) {
@@ -2394,7 +2415,10 @@ async function connectSatelliteForSelectedAccount({ force = false } = {}) {
   return satelliteConnectPromise;
 }
 
-async function downloadFile(url, destination, label, { silent = false, headers = {} } = {}) {
+async function downloadFile(url, destination, label, options = {}) {
+  return downloads.file('file:' + destination, label, (progress) => downloadFileBytes(url, destination, label, { ...options, progress }), { iconUrl: options.iconUrl || '' });
+}
+async function downloadFileBytes(url, destination, label, { silent = false, headers = {}, progress = () => {} } = {}) {
   const parsed = new URL(url);
   if (parsed.protocol !== 'https:') throw new Error(`${label} must use HTTPS.`);
 
@@ -2426,6 +2450,7 @@ async function downloadFile(url, destination, label, { silent = false, headers =
           received += chunk.length;
           if (total > 0) {
             const percent = Math.min(100, Math.round((received / total) * 100));
+            progress({ percent, text: 'Downloading… ' + percent + '%' });
             if (!silent) send('install-state', { step: label, text: `Downloading ${label}… ${percent}%`, percent });
           }
         });
@@ -3182,6 +3207,7 @@ async function installModrinthContentVersion(gameVersion, contentType, version, 
   }
 
   const project = await request(`${MODRINTH_API}/project/${encodeURIComponent(version.project_id)}`);
+  downloads.describeCurrent({ title: project?.title || 'Installing mod', iconUrl: project?.icon_url || '' });
   if (type === 'mods' && isFabricClient(selectedVersion) && project?.slug === FABRIC_API_PROJECT) {
     await ensureFabricApi(selectedVersion);
     return { title: project.title || 'Fabric API', core: true, source: 'modrinth', projectId: FABRIC_API_PROJECT };
@@ -3208,7 +3234,7 @@ async function installModrinthContentVersion(gameVersion, contentType, version, 
 
   if (!alreadyInstalled) {
     send('mod-install-state', { state: 'downloading', projectId: version.project_id, gameVersion: selectedVersion, contentType: type, provider: 'modrinth', text: `Installing ${project?.title || filename} from Modrinth…` });
-    await downloadFile(file.url, destination, project?.title || filename);
+    await downloadFile(file.url, destination, project?.title || filename, { iconUrl: project?.icon_url || '' });
   }
 
   registry[key] = {
@@ -3384,6 +3410,7 @@ async function installCurseForgeContent(gameVersion, contentType, projectId, { d
     }
   }
 
+  downloads.describeCurrent({ title: project.name || 'Installing mod', iconUrl: project?.logo?.thumbnailUrl || project?.logo?.url || '' });
   const filename = path.basename(String(file.fileName || ''));
   if (!filename || !contentFilenameAllowed(type, filename)) throw new Error(`The selected CurseForge file is not a supported ${config.extensions.join('/')} file.`);
   const directory = getContentDir(type, selectedVersion);
@@ -3405,6 +3432,7 @@ async function installCurseForgeContent(gameVersion, contentType, projectId, { d
     send('mod-install-state', { state: 'downloading', projectId: id, gameVersion: selectedVersion, contentType: type, provider: 'curseforge', text: `Installing ${project.name || filename} from CurseForge…` });
     const download = await getCurseForgeDownloadUrl(id, file.id);
     await downloadFile(download.url, destination, project.name || filename, {
+      iconUrl: project?.logo?.thumbnailUrl || project?.logo?.url || '',
       headers: download.useApiKey ? { 'x-api-key': CURSEFORGE_API_KEY } : { Referer: 'https://www.curseforge.com/minecraft/' }
     });
   }
@@ -3545,6 +3573,10 @@ function toMclcAuthorization(session) {
 function bindLauncherEvents() {
   if (launcherEventsBound) return;
   launcherEventsBound = true;
+  launcher.on('progress', (progress) => {
+    const total = Number(progress.total || 0);
+    send('install-state', { step: 'Minecraft', text: 'Downloading ' + (progress.type || 'game files'), percent: total > 0 ? Number(progress.task || 0) / total * 100 : null });
+  });
   launcher.on('debug', (line) => log(line, 'debug'));
   launcher.on('data', (line) => {
     log(line, 'game');
@@ -3742,6 +3774,28 @@ async function setMinecraftCape(accountId, capeId) {
 // IPC
 // ---------------------------
 
+ipcMain.handle('downloads:list', () => downloads.snapshot());
+ipcMain.handle('downloads:clear', () => downloads.clear());
+ipcMain.handle('downloads:retry', (_event, id) => downloads.retry(id));
+ipcMain.handle('appearance:save', async (_event, preferences) => {
+  const current = await loadSettings();
+  const saved = await saveSettings({ ...current, ...normalizeAppearance({ ...current, ...preferences }) });
+  send('appearance-changed', normalizeAppearance(saved));
+  if (logWindow && !logWindow.isDestroyed()) logWindow.webContents.send('appearance-changed', normalizeAppearance(saved));
+  return normalizeAppearance(saved);
+});
+ipcMain.handle('appearance:choose-background', async () => {
+  const result = await dialog.showOpenDialog(mainWindow, { title: 'Choose a home background', properties: ['openFile'], filters: [{ name: 'Background image', extensions: ['png', 'jpg', 'jpeg', 'webp'] }] });
+  if (result.canceled || !result.filePaths?.[0]) return null;
+  const file = result.filePaths[0];
+  const stat = await fsp.stat(file);
+  if (stat.size > 3 * 1024 * 1024) throw new Error('Choose an image smaller than 3 MB.');
+  const bytes = await fsp.readFile(file);
+  const mime = bytes.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])) ? 'png' : bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255 ? 'jpeg' : bytes.toString('ascii',0,4) === 'RIFF' && bytes.toString('ascii',8,12) === 'WEBP' ? 'webp' : null;
+  if (!mime) throw new Error('Choose a valid PNG, JPEG, or WebP image.');
+  return { dataUrl: `data:image/${mime};base64,${bytes.toString('base64')}` };
+});
+
 ipcMain.handle('settings:get', async () => ({ ...(await loadSettings()), gameDirectory: APPDATA_ROOT }));
 ipcMain.handle('settings:save', async (_event, next) => {
   const saved = await saveSettings(next);
@@ -3925,7 +3979,7 @@ ipcMain.handle('content:list', async (_event, gameVersion, contentType) => {
 });
 ipcMain.handle('content:search', async (_event, gameVersion, contentType, provider, query, page) => searchContent(gameVersion, contentType, provider, query, page));
 ipcMain.handle('content:statuses', async (_event, gameVersion, contentType, provider, projectIds) => getContentStatuses(gameVersion, contentType, provider, projectIds));
-ipcMain.handle('content:install', async (_event, gameVersion, contentType, provider, projectId) => installContent(gameVersion, contentType, provider, projectId));
+ipcMain.handle('content:install', async (_event, gameVersion, contentType, provider, projectId) => downloads.run('content:' + [gameVersion,contentType,provider,projectId].join(':'), 'Installing…', 'content', () => installContent(gameVersion, contentType, provider, projectId)));
 ipcMain.handle('content:remove', async (_event, gameVersion, contentType, filename) => removeInstalledContent(gameVersion, contentType, filename));
 
 // Backward-compatible Modrinth mod IPC names used by older renderer builds.
@@ -3937,7 +3991,7 @@ ipcMain.handle('mods:list', async (_event, gameVersion) => {
 });
 ipcMain.handle('mods:search', async (_event, gameVersion, query, page) => searchModrinthContent(gameVersion, 'mods', query, page));
 ipcMain.handle('mods:statuses', async (_event, gameVersion, projectIds) => getContentStatuses(gameVersion, 'mods', 'modrinth', projectIds));
-ipcMain.handle('mods:install', async (_event, gameVersion, projectId) => installModrinthProject(gameVersion, projectId));
+ipcMain.handle('mods:install', async (_event, gameVersion, projectId) => downloads.run('mod:' + gameVersion + ':' + projectId, 'Installing…', 'content', () => installModrinthProject(gameVersion, projectId)));
 ipcMain.handle('mods:remove', async (_event, gameVersion, filename) => removeInstalledMod(gameVersion, filename));
 
 

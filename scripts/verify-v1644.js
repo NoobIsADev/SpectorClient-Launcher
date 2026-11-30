@@ -1,3 +1,4 @@
+const hasStylesheet = require('./stylesheet-contract');
 // UI-overhaul assertions. Run `node scripts/verify-v1644.js` to verify that
 // launcher infrastructure IDs and page wiring survive the visual redesign.
 const fs = require('node:fs');
@@ -10,8 +11,8 @@ const js = fs.readFileSync(path.join(root, 'src', 'renderer.js'), 'utf8');
 const css = fs.readFileSync(path.join(root, 'src', 'overhaul.css'), 'utf8');
 const patch = Number(pkg.version.split('.')[2]);
 assert(patch >= 44, 'v1.6.44 overhaul baseline must not be rolled back accidentally');
-assert(html.includes('<link rel="stylesheet" href="styles.css" />'), 'Original CSS must stay loaded');
-assert(html.includes('<link rel="stylesheet" href="overhaul.css" />'), 'Overhaul CSS must load after old CSS');
+assert(hasStylesheet(html, 'styles.css'), 'Original CSS must stay loaded');
+assert(hasStylesheet(html, 'overhaul.css'), 'Overhaul CSS must load after old CSS');
 assert(fs.existsSync(path.join(root, 'ROLLBACK.md')), 'Revert documentation must be present');
 const nav = [...html.matchAll(/class="rail-btn[^\"]*"\s+data-view="([^\"]+)"/g)].map(x => x[1]);
 assert.deepEqual(nav, patch >= 60 ? ['home', 'mods', 'accounts', 'settings'] : patch >= 45

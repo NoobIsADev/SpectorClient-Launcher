@@ -1,3 +1,4 @@
+const hasStylesheet = require('./stylesheet-contract');
 'use strict';
 // v1.6.63: source-level regression for exact user-supplied signed-out skin
 // and the SAME draggable skinview3d canvas used for signed-in account skins.
@@ -32,7 +33,7 @@ const foundData=assetModule.match(/data:image\/png;base64,([A-Za-z0-9+/=]+)/);
 assert(foundData,'Data URL embedded for guaranteed local/offline 3D skin');
 assert(Buffer.from(foundData[1],'base64').equals(skin),'Data URL uses exact uploaded bytes');
 assert(html.includes('src="steve-skin-data.js"'),'Skin data loads before renderer');
-assert(html.includes('refinements-v1663.css'));
+assert(hasStylesheet(html, 'refinements-v1663.css'));
 assert(html.includes('id="skinViewerCanvas"'));
 assert(html.includes('Drag to rotate your Minecraft character'));
 assert(css.includes('#view-home #skinViewerCanvas:not(.hidden)'));

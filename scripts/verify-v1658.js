@@ -1,3 +1,4 @@
+const hasStylesheet = require('./stylesheet-contract');
 'use strict';
 // Source and mocked-renderer regression tests for v1.6.58 Logs redesign.
 // Node-only: no Electron runtime, network, or third-party dependencies needed.
@@ -38,7 +39,7 @@ assert.ok(!html.includes('assets/spector-logo.png'), 'Corner logo removed to mat
 assert.ok(html.includes('Console output') && html.includes('brand-wordmark'));
 assert.ok(css.includes('.log-row') && css.includes('@media (max-width: 760px)'));
 assert.ok(css.includes('--accent: #98ddff'));
-assert.ok(inApp.includes('refinements-v1658.css') && inApp.includes('embedded-log-card'));
+assert.ok(hasStylesheet(inApp, 'refinements-v1658.css') && inApp.includes('embedded-log-card'));
 assert.ok(main.includes("logWindow.loadFile(path.join(__dirname, 'logs.html'))"), 'Detached window still uses redesigned page');
 assert.ok(main.includes("logWindow.on('close', (event) => {"), 'Hide-during-launch safeguard must remain');
 assert.ok(main.includes('logWindow.hide();'));
@@ -129,7 +130,7 @@ async function test() {
   element('logSearch').value = '';
   element('logSearch').input();
   callbacks.theme('prince');
-  assert.equal(ctx.document.documentElement.dataset.theme, 'prince');
+  assert.equal(ctx.document.documentElement.dataset.theme, Number(pkg.version.split('.').at(-1)) >= 69 ? 'classic' : 'prince');
   callbacks.theme('unexpected');
   assert.equal(ctx.document.documentElement.dataset.theme, 'classic');
   levels[0].click(); // Reset the severity filter before testing injected output.

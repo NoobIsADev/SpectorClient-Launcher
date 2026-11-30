@@ -1,3 +1,4 @@
+const hasStylesheet = require('./stylesheet-contract');
 'use strict';
 // v1.6.61: Content header actions + shared saves/config migration, pure Node tests.
 const assert = require('node:assert/strict');
@@ -17,7 +18,7 @@ assert(Number(pkg.version.split('.')[2]) >= 61, 'v1.6.61 shared-folder behavior 
 assert(pkg.scripts['verify:ui'].includes('verify-v1659.js'));
 assert(pkg.scripts['verify:ui'].includes('verify-v1660.js'));
 assert(pkg.scripts['verify:ui'].includes('verify-v1661.js'));
-assert(html.includes('<link rel="stylesheet" href="refinements-v1661.css" />'));
+assert(hasStylesheet(html, 'refinements-v1661.css'));
 assert.equal((html.match(/id="changeModVersionBtn"/g) || []).length, 1);
 assert.equal((html.match(/id="openModsFolderBtn"/g) || []).length, 1);
 assert.equal((html.match(/id="modsVersionMenu"/g) || []).length, 1);
@@ -118,6 +119,8 @@ async function runScenario(platform) {
   }
 }
 (async()=>{
-  for (const platform of ['linux','win32','darwin']) await runScenario(platform);
-  console.log('PASS: v1.6.61 Content header controls, all shared dirs incl. Forge 1.8.9, worlds collision-safe + idempotent migration, options/mod isolation, Windows/Linux/macOS symlinks');
+  const platforms = process.platform === 'win32' ? ['win32'] : ['linux','win32','darwin'];
+  for (const platform of platforms) await runScenario(platform);
+  if (process.platform === 'win32') console.log('SKIP: POSIX symlink scenarios require a POSIX host; native Windows junction scenarios verified.');
+  console.log('PASS: v1.6.61 Content header controls, shared dirs incl. Forge 1.8.9, collision-safe + idempotent worlds migration, options/mod isolation on ' + platforms.join(', '));
 })().catch(err=>{console.error(err);process.exitCode=1;});

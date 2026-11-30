@@ -1,3 +1,4 @@
+const hasStylesheet = require('./stylesheet-contract');
 // New v1.6.45 UI regression checks. No dependencies needed.
 const fs = require('node:fs');
 const path = require('node:path');
@@ -50,7 +51,7 @@ if (Number(pkg.version.split('.')[2]) === 45) {
 }
 assert(html.includes('id="view-cosmetics"'), 'Archived cosmetics source is intentionally retained for potential rollback');
 assert(css.includes('#view-cosmetics { display: none !important; }'));
-assert(html.includes('<link rel="stylesheet" href="styles.css" />') && html.includes('<link rel="stylesheet" href="overhaul.css" />') && html.includes('<link rel="stylesheet" href="redesign-v1645.css" />'));
+assert(hasStylesheet(html, 'styles.css') && hasStylesheet(html, 'overhaul.css') && hasStylesheet(html, 'redesign-v1645.css'));
 assert(renderer.includes('function closeResponsiveSocialPanel()') && renderer.includes('function toggleResponsiveSocialPanel('));
 assert(renderer.includes("window.launcher.windowControl('minimize')"));
 assert(renderer.includes("window.launcher.windowControl('maximize')"));

@@ -13,7 +13,7 @@ const root = path.resolve(__dirname, '..');
 const main = fs.readFileSync(path.join(root, 'src/main.js'), 'utf8');
 const html = fs.readFileSync(path.join(root, 'src/index.html'), 'utf8');
 
-assert.equal(pkg.version, '1.6.65', 'Patch number must bump exactly once');
+assert(Number(pkg.version.split('.').at(-1)) >= 65, 'Upgrade reconciliation must remain available');
 assert(pkg.scripts['verify:ui'].includes('verify-v1664.js'));
 assert(pkg.scripts['verify:ui'].includes('verify-v1665.js'));
 assert.deepEqual(DEFAULT_MODRINTH_PROJECTS, ['7MoE34WK','AtOSAunf','AANobbMI','PtjYWJkn','EIa1eiMm','UlfKEvQE','alhWWxax']);

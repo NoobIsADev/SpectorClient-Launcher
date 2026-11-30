@@ -66,7 +66,7 @@ function soundEnabled() {
 
 function soundLevel(multiplier = 1) {
   const raw = Math.max(0, Math.min(100, Number(settings?.soundVolume ?? 42))) / 100;
-  return raw * 0.11 * multiplier;
+  return raw * 0.08 * multiplier;
 }
 
 function getAudioContext() {
@@ -87,51 +87,30 @@ function synthTone(ctx, frequency, start, duration, volume, type = 'sine') {
   gain.gain.exponentialRampToValueAtTime(Math.max(0.0002, volume), start + Math.min(0.012, duration * 0.28));
   gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
   osc.connect(gain);
-  gain.connect(ctx.destination);
+  const filter = ctx.createBiquadFilter();
+  filter.type = 'lowpass';
+  filter.frequency.value = 2200;
+  gain.connect(filter);
+  filter.connect(ctx.destination);
+  osc.onended = () => { osc.disconnect(); gain.disconnect(); filter.disconnect(); };
   osc.start(start);
   osc.stop(start + duration + 0.01);
 }
 
 function playUiSound(name = 'click') {
+  if (name === 'hover' && settings?.hoverSounds === false) return;
   const ctx = getAudioContext();
   if (!ctx) return;
   const now = ctx.currentTime + 0.004;
   const patterns = {
-    hover: [
-      [780, 0.000, 0.026, 0.34, 'sine'],
-      [980, 0.018, 0.022, 0.18, 'sine']
-    ],
-    click: [
-      [470, 0.000, 0.040, 0.62, 'triangle'],
-      [690, 0.026, 0.045, 0.42, 'sine']
-    ],
-    play: [
-      [330, 0.000, 0.060, 0.64, 'triangle'],
-      [520, 0.048, 0.075, 0.72, 'triangle'],
-      [760, 0.110, 0.110, 0.56, 'sine']
-    ],
-    stop: [
-      [520, 0.000, 0.052, 0.62, 'triangle'],
-      [310, 0.040, 0.095, 0.58, 'triangle']
-    ],
-    success: [
-      [523, 0.000, 0.060, 0.54, 'sine'],
-      [659, 0.052, 0.070, 0.60, 'sine'],
-      [784, 0.112, 0.100, 0.66, 'sine']
-    ],
-    error: [
-      [260, 0.000, 0.070, 0.70, 'square'],
-      [185, 0.058, 0.120, 0.52, 'triangle']
-    ],
-    install: [
-      [410, 0.000, 0.050, 0.46, 'triangle'],
-      [610, 0.042, 0.065, 0.56, 'triangle'],
-      [820, 0.095, 0.075, 0.46, 'sine']
-    ],
-    theme: [
-      [440, 0.000, 0.045, 0.44, 'sine'],
-      [700, 0.038, 0.070, 0.56, 'sine']
-    ]
+    hover: [[640,0,.022,.12,'sine']],
+    click: [[380,0,.038,.4,'sine'],[190,.008,.034,.16,'sine']],
+    play: [[392,0,.12,.42,'sine'],[587.33,.055,.19,.27,'sine']],
+    stop: [[330,0,.09,.3,'sine'],[220,.045,.12,.2,'sine']],
+    success: [[659.25,0,.12,.3,'sine'],[880,.07,.19,.23,'sine']],
+    error: [[246.94,0,.13,.32,'sine'],[220,.09,.15,.22,'sine']],
+    install: [[440,0,.07,.3,'sine'],[554.37,.045,.11,.22,'sine']],
+    theme: [[523.25,0,.08,.24,'sine'],[783.99,.04,.13,.18,'sine']]
   };
   const pattern = patterns[name] || patterns.click;
   for (const [freq, offset, dur, strength, type] of pattern) {
@@ -574,6 +553,7 @@ function renderSocialFriends() {
     return bo - ao || String(a.username || '').localeCompare(String(b.username || ''));
   });
   $('socialFriendCount').textContent = String(friends.length);
+  window.spectorVisuals.updateUnread(socialState);
 
   if (!friends.length) {
     host.innerHTML = '<div class="social-empty-mini">No friends yet.<br>Use Add to find another SpectorClient user.</div>';
@@ -596,6 +576,7 @@ function renderSocialFriends() {
       </button>`;
   }).join('');
 
+  window.spectorVisuals.updateUnread();
   host.querySelectorAll('.social-open-chat').forEach((button) => {
     button.addEventListener('click', () => openSocialChat(button.dataset.userId));
   });
@@ -710,6 +691,7 @@ function renderSocialChatHeader() {
 }
 
 async function openSocialChat(userId) {
+  window.spectorVisuals.readMessages(userId);
   const friend = socialFriendById(userId) || socialSearchResults.find((user) => String(user.id) === String(userId));
   if (!friend || friend.friendship && friend.friendship !== 'friends') return;
   socialChatUserId = String(userId);
@@ -730,6 +712,7 @@ async function openSocialChat(userId) {
 }
 
 function closeSocialChat() {
+  window.spectorVisuals?.closeChat();
   if (socialChatUserId && socialTypingSent) window.launcher.setTyping(socialChatUserId, false).catch(() => {});
   socialTypingSent = false;
   socialChatUserId = null;
@@ -821,7 +804,7 @@ function showView(name, options = {}) {
     button.removeAttribute('aria-current');
   });
   const view = $(`view-${name}`);
-  closeResponsiveSocialPanel();
+  if (matchMedia('(max-width: 1050px)').matches) closeResponsiveSocialPanel();
   view.classList.add('active');
   const nav = document.querySelector(`.rail-btn[data-view="${name}"]`);
   if (nav) { nav.classList.add('active'); nav.setAttribute('aria-current', 'page'); }
@@ -1266,7 +1249,7 @@ function renderAllAccountUI() {
 const THEME_NAMES = { classic: 'Classic', 'classic-pink': 'Classic Pink', crimson: 'Crimson', prince: 'Prince' };
 
 function normalizeTheme(value) {
-  return Object.prototype.hasOwnProperty.call(THEME_NAMES, value) ? value : 'classic';
+  return 'classic';
 }
 
 function applyTheme(themeValue = settings?.theme) {
@@ -1292,6 +1275,8 @@ function applyAppearanceSettings() {
   document.body.classList.toggle('no-animations', !animations);
   if ($('animationsEnabled')) $('animationsEnabled').checked = animations;
   syncSoundUi();
+  if ($('hoverSounds')) $('hoverSounds').checked = settings?.hoverSounds !== false;
+  window.spectorVisuals?.apply(settings);
 }
 
 function syncScaleUi(scale) {
@@ -1333,6 +1318,8 @@ function renderPlatformPaths() {
 function collectSettings() {
   return {
     ...settings,
+    ...window.spectorVisuals.preferences(),
+    hoverSounds: $('hoverSounds').checked,
     selectedGameVersion: selectedGameVersion(),
     minRamGb: Number($('minRamGb').value),
     maxRamGb: Number($('maxRamGb').value),
@@ -1562,6 +1549,10 @@ async function refreshInstalledMods() {
   }
 }
 
+document.addEventListener('spector-content-updated', () => {
+  if (modsTargetVersion) void refreshInstalledMods();
+});
+
 function buildPageNumbers(current, total) {
   if (total <= 7) return Array.from({ length: total }, (_, index) => index + 1);
   const pages = new Set([1, total, current - 2, current - 1, current, current + 1, current + 2]);
@@ -1628,7 +1619,7 @@ function renderSearchResults() {
           <div class="mod-card-title-line"><h4>${escapeHtml(item.title)}</h4><span class="mod-card-author">by ${escapeHtml(item.author)}</span></div>
           <p>${escapeHtml(item.description)}</p>
           <div class="mod-card-foot">
-            <span class="downloads">${formatDownloads(item.downloads)} downloads</span>
+            <span class="content-meta"><span class="downloads">${formatDownloads(item.downloads)} downloads</span></span>
             <div class="mod-actions">
               <button class="mod-page-btn" data-page-url="${escapeHtml(item.pageUrl || '')}">Page</button>
               <button class="install-mod-btn${actionClass}" data-project-id="${escapeHtml(item.projectId)}" data-installed="${isInstalled ? 'true' : 'false'}" ${builtIn || installedCurrent ? 'disabled' : ''}>${actionLabel}</button>
@@ -1685,7 +1676,7 @@ async function searchMods(query = $('modSearchInput').value, page = 1, resetOnQu
   $('modManagerStatus').textContent = q
     ? `Searching ${providerName()} for “${q}” — page ${modSearchPage}…`
     : `Loading popular ${meta.label.toLowerCase()} from ${providerName()} for ${modsTargetVersion} — page ${modSearchPage}…`;
-  $('modSearchResults').innerHTML = `<div class="empty-state compact-empty"><div><b>Loading ${providerName()}…</b><span>Filtering for Minecraft ${escapeHtml(modsTargetVersion)}${meta.fabric ? ` + ${versionLoaderLabel(modsTargetVersion)}` : ''}.</span></div></div>`;
+  $('modSearchResults').innerHTML = Array.from({length: 6}, () => '<div class="mod-card skeleton-card" aria-hidden="true"><i></i><div><b></b><span></span><span></span></div></div>').join('') + '<span class="sr-only" role="status">Loading compatible content…</span>'; 
   $('modPagination').classList.add('hidden');
   try {
     const result = await window.launcher.searchContent(modsTargetVersion, activeContentType, contentProvider, q, modSearchPage);
@@ -1756,29 +1747,18 @@ document.addEventListener('click', (event) => {
 });
 
 // v1.6.45 — responsive Satellite drawer and optional expanded conversation.
-function closeResponsiveSocialPanel() {
-  document.querySelector('.app-shell')?.classList.remove('social-open');
-  $('friendsPanelToggle')?.setAttribute('aria-expanded', 'false');
-  $('socialRailBackdrop')?.classList.add('hidden');
-}
-function toggleResponsiveSocialPanel(force) {
-  const shell = document.querySelector('.app-shell');
-  if (!shell) return;
-  const next = typeof force === 'boolean' ? force : !shell.classList.contains('social-open');
-  shell.classList.toggle('social-open', next);
-  $('friendsPanelToggle')?.setAttribute('aria-expanded', String(next));
-  $('socialRailBackdrop')?.classList.toggle('hidden', !next);
-}
+function closeResponsiveSocialPanel() { window.spectorVisuals.setFriendsOpen(false); }
+function toggleResponsiveSocialPanel(force) { window.spectorVisuals.setFriendsOpen(force); }
 $('friendsPanelToggle')?.addEventListener('click', () => toggleResponsiveSocialPanel());
-$('socialRailCloseBtn')?.addEventListener('click', () => closeResponsiveSocialPanel());
-$('socialRailBackdrop')?.addEventListener('click', () => closeResponsiveSocialPanel());
+$('socialRailCloseBtn')?.addEventListener('click', closeResponsiveSocialPanel);
+$('socialRailBackdrop')?.addEventListener('click', closeResponsiveSocialPanel);
 $('socialChatExpandBtn')?.addEventListener('click', () => {
   const expanded = document.querySelector('.app-shell')?.classList.toggle('chat-expanded');
   $('socialChatExpandBtn').setAttribute('aria-pressed', String(Boolean(expanded)));
   $('socialChatExpandBtn').title = expanded ? 'Restore conversation size' : 'Expand conversation';
 });
 document.addEventListener('keydown', (event) => {
-  if (event.key === 'Escape') closeResponsiveSocialPanel();
+  if (event.key === 'Escape' && !event.defaultPrevented && matchMedia('(max-width: 1050px)').matches) closeResponsiveSocialPanel();
 });
 
 // Window controls
@@ -1949,29 +1929,12 @@ $('saveSettingsBtn').addEventListener('click', async () => {
   try { await saveSettings(); }
   catch (error) { showToast(error.message); }
 });
-document.querySelectorAll('[data-theme-option]').forEach((button) => {
-  button.addEventListener('click', async () => {
-    if (!settings) return;
-    const theme = normalizeTheme(button.dataset.themeOption);
-    settings.theme = theme;
-    applyAppearanceSettings();
-    playUiSound('theme');
-    try {
-      // Theme selection is immediate and persistent so detached windows never
-      // lag behind the main launcher preview.
-      settings = await window.launcher.setTheme(theme);
-      applyAppearanceSettings();
-    } catch (error) {
-      showToast(`Could not save theme: ${error.message}`);
-    }
-  });
-});
-
 $('animationsEnabled').addEventListener('change', () => {
   settings.animationsEnabled = $('animationsEnabled').checked;
   applyAppearanceSettings();
 });
 
+$('hoverSounds').addEventListener('change', () => { settings.hoverSounds = $('hoverSounds').checked; });
 $('soundsEnabled').addEventListener('change', () => {
   settings.soundsEnabled = $('soundsEnabled').checked;
   syncSoundUi();
@@ -2275,6 +2238,7 @@ function satelliteToastNotificationsEnabled() {
 }
 
 window.launcher.onSocialEvent((packet) => {
+  window.spectorVisuals?.socialEvent(packet, socialChatUserId, socialState.me?.id);
   if (!packet?.type) return;
   if (packet.type === 'message.new' && packet.message) {
     const message = packet.message;
@@ -2285,7 +2249,7 @@ window.launcher.onSocialEvent((packet) => {
         socialMessages.push(message);
         renderSocialMessages();
       }
-      if (String(message.to) === meId) window.launcher.markMessagesRead(socialChatUserId).catch(() => {});
+      if (String(message.to) === meId && (window.spectorVisuals?.isChatVisible() ?? true)) window.launcher.markMessagesRead(socialChatUserId).catch(() => {});
     } else if (String(message.to) === meId && satelliteToastNotificationsEnabled()) {
       const sender = socialFriendById(message.from);
       showToast(`${sender?.username || 'Friend'}: ${String(message.text || '').slice(0, 72)}`, 4200);

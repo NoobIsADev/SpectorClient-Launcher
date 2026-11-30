@@ -1,3 +1,4 @@
+const hasStylesheet = require('./stylesheet-contract');
 // SpectorClient Launcher v1.6.51: header layout and corner branding regression tests.
 'use strict';
 const assert = require('node:assert/strict');
@@ -10,7 +11,7 @@ const html = read('src/index.html');
 const css = read('src/refinements-v1651.css');
 const js = read('src/renderer.js');
 assert(Number(pkg.version.split('.').at(-1)) >= 51, 'v1.6.51 layout must remain in later releases');
-assert(html.includes('<link rel="stylesheet" href="refinements-v1651.css" />'), 'New style layer must be loaded last');
+assert(hasStylesheet(html, 'refinements-v1651.css'), 'New style layer must be loaded last');
 assert(!/class="(?:top-brand-logo|brand-logo-img|rail-logo)"/.test(html), 'Remove redundant corner images, not the brand name');
 assert(/<div class="client-title" aria-label="SpectorClient">[\s\S]*?<span class="client-title-main">Spector<\/span><span class="client-title-accent">Client<\/span>/.test(html), 'Keep header wordmark readable and text-only');
 assert(/\.topbar\s*\{[^}]*padding-left:\s*12px/.test(css), 'Text must shift into former icon footprint');

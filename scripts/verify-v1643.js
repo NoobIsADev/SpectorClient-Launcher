@@ -52,6 +52,7 @@ const ctx = vm.createContext({
   logWindowBackground: () => '#031018',
   normalizeLauncherTheme: (v) => v,
   pushThemeToLogWindow: () => {},
+  configureWindowBranding: () => {},
   shell: { openExternal: () => {} },
   console
 });

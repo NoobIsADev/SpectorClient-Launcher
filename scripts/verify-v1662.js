@@ -1,3 +1,4 @@
+const hasStylesheet = require('./stylesheet-contract');
 'use strict';
 // v1.6.62: verify Satellite quiet mode and Steve / grey SIGN IN behavior.
 // Runs without Electron or Minecraft dependencies.
@@ -12,7 +13,7 @@ const pkg = require('../package.json');
 assert(Number(pkg.version.split('.')[2]) >= 62, 'v1.6.62 features remain in newer releases');
 assert(pkg.scripts['verify:ui'].includes('verify-v1662.js'));
 assert(!/sat(?:a|e)lite|satillite/i.test(src['renderer.js']+src['main.js']+src['index.html']), 'Satellite spelled correctly in app source');
-assert(src['index.html'].includes('href="refinements-v1662.css"'));
+assert(hasStylesheet(src['index.html'], 'refinements-v1662.css'));
 assert(src['index.html'].includes('id="playBtn" class="play-main signed-out"'));
 assert(src['index.html'].includes('<b>SIGN IN</b>'));
 assert(src['index.html'].includes('id="topAccountAvatar" class="tiny-avatar" src="assets/steve-head.png"'));

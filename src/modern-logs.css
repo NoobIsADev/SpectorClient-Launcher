@@ -1,0 +1,10 @@
+:root { --v-accent:#8bd8ee; }
+:root[data-theme="classic-pink"] { --v-accent:#f2afd0; }
+:root[data-theme="crimson"] { --v-accent:#f88f9f; }
+:root[data-theme="prince"] { --v-accent:#edcd82; }
+html body { font-family:'Segoe UI Variable','Segoe UI',system-ui,sans-serif; background:#101318; color:#edf2f7; }
+html body .log-console, html body .console-head { background:#171b21; border-color:#2a313b; box-shadow:none; }
+html body button, html body input { border-radius:7px; }
+html body .active, html body button:focus-visible { border-color:var(--v-accent); }
+html body .console-title-mark { background:var(--v-accent); }
+@media (prefers-reduced-motion:reduce) { *,*::before,*::after { animation:none !important; transition:none !important; } }

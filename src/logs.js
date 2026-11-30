@@ -1,7 +1,7 @@
 const VALID_THEMES = new Set(['classic', 'classic-pink', 'crimson', 'prince']);
 
 function applyLogTheme(theme) {
-  document.documentElement.dataset.theme = VALID_THEMES.has(theme) ? theme : 'classic';
+  document.documentElement.dataset.theme = 'classic';
 }
 
 const output = document.getElementById('logOutput');
@@ -188,3 +188,8 @@ autoScroll.addEventListener('change', () => {
     output.innerHTML = `<div class="log-empty log-error">Could not load logs: ${escapeHtml(error.message)}</div>`;
   }
 })();
+
+window.launcher.onAppearanceChanged?.((value) => {
+  if (value.accentColor) document.documentElement.style.setProperty('--v-accent', value.accentColor);
+  else document.documentElement.style.removeProperty('--v-accent');
+});

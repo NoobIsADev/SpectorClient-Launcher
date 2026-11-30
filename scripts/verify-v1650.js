@@ -1,3 +1,4 @@
+const hasStylesheet = require('./stylesheet-contract');
 // SpectorClient Launcher v1.6.50 — provider bar regression checks.
 'use strict';
 const assert = require('node:assert/strict');
@@ -10,7 +11,7 @@ const html = read('src/index.html');
 const css = read('src/refinements-v1650.css');
 const renderer = read('src/renderer.js');
 assert(Number(pkg.version.split('.')[2]) >= 50, 'v1.6.50 provider baseline must be preserved');
-assert(html.includes('<link rel="stylesheet" href="refinements-v1650.css" />'), 'Provider CSS must be loaded after previous styles');
+assert(hasStylesheet(html, 'refinements-v1650.css'), 'Provider CSS must be loaded after previous styles');
 assert(html.includes('class="content-provider-switch" role="tablist"'), 'Provider tab controls must remain');
 for (const provider of ['modrinth', 'curseforge']) {
   assert(html.includes(`data-content-provider="${provider}"`), `Preserve ${provider} button`);

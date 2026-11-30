@@ -1,3 +1,4 @@
+const hasStylesheet = require('./stylesheet-contract');
 // Regression checks for v1.6.48 minimal Mods controls and centered logo asset.
 'use strict';
 const assert = require('node:assert/strict');
@@ -13,7 +14,7 @@ const assets = read('scripts/fetch-brand.js');
 const pkg = require('../package.json');
 const patch = Number(pkg.version.split('.')[2]);
 assert(Number(pkg.version.split('.')[2]) >= 48, 'v1.6.48 logo/menu baseline must remain');
-assert(html.includes('<link rel="stylesheet" href="refinements-v1648.css" />'));
+assert(hasStylesheet(html, 'refinements-v1648.css'));
 assert.equal((html.match(/id="changeModVersionBtn"/g)||[]).length, 1);
 assert(html.includes('id="changeModVersionBtn"') && html.includes('Change version</span>'));
 assert(!html.includes('FABRIC CONTENT'), 'No Fabric Content badge');

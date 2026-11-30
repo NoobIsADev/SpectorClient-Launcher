@@ -1,3 +1,4 @@
+const hasStylesheet = require('./stylesheet-contract');
 // SpectorClient Launcher v1.6.49 regression and original-image-integrity checks.
 'use strict';
 const assert = require('node:assert/strict');
@@ -12,7 +13,7 @@ const fetchBrand = read('scripts/fetch-brand.js');
 const renderer = read('src/renderer.js');
 const pkg = require('../package.json');
 assert.ok(/^1\.6\.\d+$/.test(pkg.version) && Number(pkg.version.split('.')[2]) >= 49, 'v1.6.49 checks must remain enabled for all later patch releases');
-assert(html.includes('<link rel="stylesheet" href="refinements-v1649.css" />'), 'New stylesheet must load');
+assert(hasStylesheet(html, 'refinements-v1649.css'), 'New stylesheet must load');
 assert(html.includes('id="skinViewerCanvas"'), '3D player must remain');
 assert(html.includes('id="playerSkinFallback"'), 'Player fallback must remain');
 assert(html.includes('id="homeAccountName" hidden'), 'Account state hook must remain but be hidden');
