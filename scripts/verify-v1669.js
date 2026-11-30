@@ -1,6 +1,6 @@
 'use strict';
 const assert=require('node:assert/strict');
-const fs=require('node:fs'),fsp=require('node:fs/promises'),path=require('node:path'),os=require('node:os'),vm=require('node:vm');
+const fs=require('./source-fs'),fsp=require('node:fs/promises'),path=require('node:path'),os=require('node:os'),vm=require('node:vm');
 const {createDownloadTracker}=require('../src/download-tracker');
 const {normalizeAppearance}=require('../src/appearance');
 const {validateUpdateConfig}=require('../src/update-config');

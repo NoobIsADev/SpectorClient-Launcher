@@ -1,7 +1,7 @@
 // Focused regression tests for the Logs launch lifecycle and Built-In mod labels.
 // Run with: node scripts/verify-v1643.js
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
+const fs = require('./source-fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const { EventEmitter } = require('node:events');

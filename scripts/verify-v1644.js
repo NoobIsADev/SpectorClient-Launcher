@@ -1,7 +1,7 @@
 const hasStylesheet = require('./stylesheet-contract');
 // UI-overhaul assertions. Run `node scripts/verify-v1644.js` to verify that
 // launcher infrastructure IDs and page wiring survive the visual redesign.
-const fs = require('node:fs');
+const fs = require('./source-fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
 const root = path.resolve(__dirname, '..');

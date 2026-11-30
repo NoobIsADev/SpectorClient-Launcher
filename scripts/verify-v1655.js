@@ -4,7 +4,7 @@
 // unchanged pre-v1.6.53 argv configuration, even with saved profile data.
 // This is an offline regression test; it does not launch Minecraft or Electron.
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
+const fs = require('./source-fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const { EventEmitter } = require('node:events');

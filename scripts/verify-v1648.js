@@ -2,7 +2,7 @@ const hasStylesheet = require('./stylesheet-contract');
 // Regression checks for v1.6.48 minimal Mods controls and centered logo asset.
 'use strict';
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
+const fs = require('./source-fs');
 const path = require('node:path');
 const root = path.resolve(__dirname, '..');
 const read = p => fs.readFileSync(path.join(root, p), 'utf8');

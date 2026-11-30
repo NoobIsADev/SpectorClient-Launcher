@@ -2,7 +2,7 @@
 // v1.6.65: upgrade-time reconciliation of removable Modrinth defaults and
 // the Content sidebar label. All tests are offline and side-effect isolated.
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
+const fs = require('./source-fs');
 const fsp = require('node:fs/promises');
 const path = require('node:path');
 const os = require('node:os');

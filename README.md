@@ -1,3 +1,11 @@
+## v1.6.71 — Windows CI line-ending fix
+
+The v1.6.70 Windows release job failed in verify-v1643.js because its source assertion expected LF line endings, while the Windows checkout used CRLF. Regression source reads now normalize CRLF without changing binary reads or weakening the assertions. Git checkout rules keep text files LF (Windows batch files CRLF), and new checks execute all 24 regression scripts against both LF and CRLF source fixtures. A non-publishing Windows/Linux/macOS verification workflow runs on branches and pull requests. No launcher runtime or UI changes are included in this patch.
+
+The v1.6.70 tag remains unchanged. Use the v1.6.71 source for the next release; rerunning the old tag alone will still use the old tests.
+
+---
+
 ## v1.6.70 — Presence header alignment
 
 Replaced the Friends-header close and dropdown text glyphs with SVG icons. The status dot, label, chevron and close icon now use an explicit shared center line. Opening the dropdown rotates its chevron without shifting it vertically. Other v1.6.69 features and settings remain.

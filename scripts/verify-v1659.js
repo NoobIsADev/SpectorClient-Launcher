@@ -1,7 +1,7 @@
 'use strict';
 // v1.6.59: Java 8 / Forge 1.8.9 / loader-filter regressions. Fully offline.
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
+const fs = require('./source-fs');
 const fsp = require('node:fs/promises');
 const path = require('node:path');
 const os = require('node:os');

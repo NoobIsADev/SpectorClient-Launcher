@@ -1,7 +1,7 @@
 "use strict";
 // Regression guard for the v1.6.57 Electron-only continuation.
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
+const fs = require('./source-fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const root = path.resolve(__dirname, '..');

@@ -1,6 +1,6 @@
 'use strict';
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
+const fs = require('./source-fs');
 const path = require('node:path');
 const { DEFAULT_MODRINTH_PROJECTS: ids, selectCompatibleVersion, createDefaultModManager } = require('../src/default-mods');
 const root = path.resolve(__dirname, '..');

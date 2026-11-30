@@ -2,7 +2,7 @@ const hasStylesheet = require('./stylesheet-contract');
 // SpectorClient Launcher v1.6.49 regression and original-image-integrity checks.
 'use strict';
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
+const fs = require('./source-fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const root = path.resolve(__dirname, '..');

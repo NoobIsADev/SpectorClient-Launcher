@@ -1,4 +1,4 @@
-const fs = require('node:fs');
+const fs = require('./source-fs');
 const path = require('node:path');
 module.exports = function hasStylesheet(html, name) {
   if (html.includes(`href="${name}"`)) return true;

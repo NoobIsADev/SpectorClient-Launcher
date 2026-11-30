@@ -1,6 +1,6 @@
 'use strict';
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
+const fs = require('./source-fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { createDownloadTracker } = require('../src/download-tracker');

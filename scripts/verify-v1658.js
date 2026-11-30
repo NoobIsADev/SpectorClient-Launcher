@@ -3,7 +3,7 @@ const hasStylesheet = require('./stylesheet-contract');
 // Source and mocked-renderer regression tests for v1.6.58 Logs redesign.
 // Node-only: no Electron runtime, network, or third-party dependencies needed.
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
+const fs = require('./source-fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const base = path.resolve(__dirname, '..');
