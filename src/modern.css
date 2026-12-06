@@ -196,33 +196,6 @@ html body .theme-option.active { border-color:var(--v-accent) !important; box-sh
 html body .modal { background:#070b11b8; backdrop-filter:blur(8px); }
 html body .modal-card { background:#1a222d !important; border:1px solid #425064 !important; border-radius:16px; box-shadow:0 20px 80px #0008; }
 html body #toast { bottom:22px; padding:12px 18px; border:1px solid #45566a; border-radius:10px; color:var(--v-text); background:#202b38 !important; box-shadow:0 8px 35px #0006; font-size:12px; z-index:500; }
-/* Download center: real task data, determinate and indeterminate progress. */
-.downloads-backdrop { position:fixed; inset:62px 0 0; z-index:199; background:#070b113d; }
-.downloads-panel { position:fixed; z-index:200; top:72px; right:18px; width:400px; max-width:calc(100vw - 40px); max-height:calc(100vh - 95px); display:flex; flex-direction:column; border:1px solid #3a4859; border-radius:15px; background:#181f29; color:var(--v-text); box-shadow:0 20px 75px #0008; outline:none; animation:workspace-in .18s ease; overflow:hidden; }
-.downloads-panel > header { display:flex; justify-content:space-between; align-items:center; padding:23px 23px 16px; }
-.downloads-panel h2 { margin:5px 0 0; font-size:23px; letter-spacing:-.6px; font-weight:600; }
-.icon-button { width:29px; height:29px; display:grid; place-items:center; border:0; border-radius:7px; font-size:23px; background:var(--v-raised); color:var(--v-muted); cursor:pointer; }
-.download-summary { display:flex; justify-content:space-between; align-items:center; padding:0 23px 14px; font-size:11px; color:var(--v-muted); border-bottom:1px solid var(--v-line); }
-.download-tasks { min-height:100px; overflow-y:auto; padding:8px 20px; }
-.download-empty { padding:34px 20px 45px; text-align:center; }
-.download-empty > span { display:inline-grid; place-items:center; width:46px; height:46px; border:1px solid #3c5061; border-radius:14px; color:var(--v-accent); background:#20323f; font-size:24px; }
-.download-empty h3 { font-size:14px; margin:16px 0 8px; }
-.download-empty p { font-size:11px; color:var(--v-muted); line-height:1.8; }
-.download-task { display:flex; align-items:flex-start; gap:12px; padding:17px 0; border-bottom:1px solid var(--v-line); }
-.download-task:last-child { border:0; }
-.task-icon { width:33px; height:33px; flex-shrink:0; display:grid; place-items:center; border:1px solid #344555; border-radius:9px; background:#22313e; color:var(--v-accent); font-size:17px; }
-.task-copy { flex:1; min-width:0; }
-.task-heading { display:flex; gap:10px; justify-content:space-between; align-items:center; }
-.task-heading b { font-size:12px; font-weight:550; overflow-wrap:anywhere; }
-.task-heading span { font-size:9px; color:var(--v-muted); white-space:nowrap; }
-.task-copy p { margin:7px 0 10px; font-size:10px; color:var(--v-muted); line-height:1.7; overflow-wrap:anywhere; }
-.task-progress { height:4px; border-radius:3px; background:#303c49; overflow:hidden; }
-.task-progress i { display:block; height:100%; background:var(--v-accent); border-radius:3px; transition:width .2s; }
-.task-progress.indeterminate i { animation:progress-slide 1.5s ease-in-out infinite alternate; }
-@keyframes progress-slide { to { transform:translateX(190%); } }
-.download-task.error .task-heading span { color:#f5acb4; }
-.download-task.complete .task-heading span { color:#99d7b0; }
-.downloads-panel footer { padding:14px 23px; border-top:1px solid var(--v-line); color:var(--v-muted); font-size:9px; }
 :root[data-density="compact"] .setting-card { padding:16px; }
 :root[data-density="compact"] .mod-card { padding:12px; gap:10px; }
 :root[data-density="compact"] .social-person-row { padding:7px 10px; }
@@ -319,8 +292,6 @@ html body #view-mods .mods-toolbar .search-box input, html body #view-mods .mods
 
 /* v1.6.69: streamlined content metadata, artwork and native range controls. */
 html body .task-icon { padding:0; overflow:hidden; }
-html body .task-artwork { display:block; width:100%; height:100%; border-radius:inherit; object-fit:cover; }
-html body .task-icon:has(.task-artwork) { background:transparent; border:0; }
 html body #view-mods .content-meta { justify-content:flex-start; gap:0; }
 html body #view-mods #changeModVersionBtn { display:inline-flex; align-items:center; justify-content:center; flex:0 0 auto; gap:8px; width:max-content; min-width:0; height:38px; min-height:38px; padding:0 12px; white-space:nowrap; }
 html body #view-mods #changeModVersionBtn .version-picker-chevron { position:static; top:auto; right:auto; flex:0 0 12px; width:12px; height:12px; margin:0; transform:none; }
@@ -342,3 +313,5 @@ html body #socialStatusBtn .social-status-chevron { display:block; flex:0 0 12px
 html body #socialStatusBtn[aria-expanded="true"] .social-status-chevron { transform:rotate(180deg); }
 html body #socialRailCloseBtn { display:inline-grid !important; place-items:center; width:28px; min-width:28px; height:28px; min-height:28px; padding:0; margin:0; line-height:0; }
 html body #socialRailCloseBtn > svg { display:block; width:14px; height:14px; margin:0; }
+
+.background-fit-hint { display:block; margin-top:5px; }

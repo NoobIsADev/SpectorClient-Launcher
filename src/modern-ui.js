@@ -1,15 +1,12 @@
-/* Shared visual preferences and activity panel. Existing renderer owns gameplay. */
+/* Shared visual preferences and friends panel. Existing renderer owns gameplay. */
 (() => {
   const $ = id => document.getElementById(id);
-  const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const defaults = { layoutDensity: 'comfortable', accentColor: '', backgroundDim: 35, customBackground: '', friendsCollapsed: false };
   let preferences = { ...defaults };
   let initialized = false;
   let saveTimer;
   let writeQueue = Promise.resolve();
   let revision = 0;
-  let tasks = [];
-  let focusBeforePanel;
   const unread = new Map();
   const seenMessages = new Set();
   let activeChatId = null;
@@ -20,7 +17,7 @@
     const image = event.target;
     if (!(image instanceof HTMLImageElement)) return;
     const avatar = image.matches('.social-avatar,.account-avatar,.tiny-avatar');
-    if (!avatar && !image.matches('.mod-icon,.task-artwork')) return;
+    if (!avatar && !image.matches('.mod-icon')) return;
     const fallback = avatar ? 'assets/steve-head.png' : 'assets/spector-logo.png';
     if (!image.src.endsWith(fallback)) image.src = fallback;
   }, true);
@@ -31,11 +28,12 @@
     root.dataset.density = 'comfortable';
     if (preferences.accentColor) root.style.setProperty('--v-accent', preferences.accentColor); else root.style.removeProperty('--v-accent');
     root.style.setProperty('--hero-dim', String(Math.max(0,Math.min(75,Number(preferences.backgroundDim))) / 100));
-    if (/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(preferences.customBackground)) root.style.setProperty('--hero-image', `url("${preferences.customBackground}")`); else root.style.removeProperty('--hero-image');
+    if (/^(?:spector-background:\/\/local\/current\?v=\d+|data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/=]+)$/.test(preferences.customBackground)) root.style.setProperty('--hero-image', `url("${preferences.customBackground}")`); else root.style.removeProperty('--hero-image');
     if ($('accentColor')) $('accentColor').value = preferences.accentColor || getComputedStyle(root).getPropertyValue('--v-accent').trim();
     if ($('backgroundDim')) $('backgroundDim').value = String(preferences.backgroundDim);
     if ($('backgroundDimValue')) $('backgroundDimValue').textContent = `${preferences.backgroundDim}%`;
     if ($('backgroundName')) $('backgroundName').textContent = preferences.customBackground ? 'Custom image · saved on this device' : 'Original landscape';
+    void migrateBackground(preferences.customBackground);
     if (!initialized) { initialized = true; syncFriends(!preferences.friendsCollapsed && !narrow()); }
   }
   function syncFriends(open) {
@@ -96,68 +94,38 @@
     if (id && (id !== String(activeUser) || !panelVisible || document.hidden)) unread.set(id,(unread.get(id) || 0)+1);
     updateUnread();
   }
-  function taskIcon(task) {
-    const validArtwork = /^https:\/\//i.test(task.iconUrl || '') || /^assets\/[A-Za-z0-9._-]+\.png$/.test(task.iconUrl || '');
-    const artwork = task.kind === 'launcher' ? 'assets/spector-logo.png' : validArtwork ? task.iconUrl : ['content','file'].includes(task.kind) ? 'assets/spector-logo.png' : '';
-    if (artwork) return '<img class="task-artwork" src="'+escape(artwork)+'" alt="" />';
-    return task.kind === 'java' ? 'J' : '◈';
-  }
-  function renderTasks(value) {
-    tasks = Array.isArray(value) ? value : [];
-    const active = tasks.filter(t => t.state === 'active').length;
-    $('downloadCount').textContent = String(active);
-    $('downloadCount').classList.toggle('hidden',!active);
-    $('downloadSummary').textContent = active ? `${active} task${active === 1 ? '' : 's'} in progress` : tasks.some(t => t.state === 'error') ? 'Some tasks need attention' : 'All caught up';
-    $('downloadsToggle').classList.toggle('is-downloading', active > 0);
-    if (!tasks.length) {
-      $('downloadTasks').innerHTML = '<div class="download-empty"><span aria-hidden="true">↓</span><h3>All caught up</h3><p>Game files, Java, content, and launcher updates appear here as they download.</p></div>';
-      return;
-    }
-    $('downloadTasks').innerHTML = tasks.map(task => `<article class="download-task ${escape(task.state)}"><div class="task-icon" aria-hidden="true">${taskIcon(task)}</div><div class="task-copy"><div class="task-heading"><b>${escape(task.title)}</b><span>${task.state === 'complete' ? '✓' : task.state === 'error' ? 'Needs attention' : task.percent == null ? 'Working' : `${Math.round(task.percent)}%`}</span></div><p>${escape(task.text)}</p>${task.state === 'active' ? `<div class="task-progress ${task.percent == null ? 'indeterminate' : ''}" role="progressbar" aria-label="${escape(task.title)}" ${task.percent == null ? '' : `aria-valuenow="${Math.round(task.percent)}" aria-valuemin="0" aria-valuemax="100"`}><i style="width:${task.percent == null ? 34 : task.percent}%"></i></div>` : ''}${task.retryable ? `<button type="button" class="text-btn retry-task" data-id="${escape(task.id)}">Retry download ↗</button>` : ''}</div></article>`).join('');
-  }
-  function toggleDownloads(open) {
-    const panel = $('downloadsPanel');
-    const next = open ?? panel.classList.contains('hidden');
-    panel.classList.toggle('hidden',!next);
-    $('downloadsBackdrop').classList.toggle('hidden',!next);
-    $('downloadsToggle').setAttribute('aria-expanded',String(next));
-    if (next) { focusBeforePanel = document.activeElement; panel.focus(); } else focusBeforePanel?.focus();
-  }
   window.spectorVisuals = { apply: value => apply(revision ? {} : value), preferences: () => ({ ...preferences }), setFriendsOpen, updateUnread, socialEvent, closeChat: () => { activeChatId = null; }, isChatVisible: () => $('friendsPanelToggle')?.getAttribute('aria-expanded') === 'true' && !document.hidden, readMessages: id => { activeChatId = id; unread.delete(String(id)); updateUnread(); } };
-  $('downloadsToggle').addEventListener('click',() => toggleDownloads());
-  $('closeDownloadsBtn').addEventListener('click',() => toggleDownloads(false));
-  $('downloadsBackdrop').addEventListener('click',() => toggleDownloads(false));
-  $('clearDownloadsBtn').addEventListener('click',async () => { try { renderTasks(await window.launcher.clearDownloads()); } catch(e) { notify(e.message); } });
-  $('downloadTasks').addEventListener('click',async event => {
-    const button = event.target.closest('.retry-task');
-    if (!button) return;
-    button.disabled = true;
-    const content = tasks.find(task => task.id === button.dataset.id)?.kind === 'content';
-    try {
-      renderTasks(await window.launcher.retryDownload(button.dataset.id));
-      if (content) document.dispatchEvent(new Event('spector-content-updated'));
-    } catch(error) { notify(error.message); }
-  });
-  document.addEventListener('keydown', event => {
-    const panel = $('downloadsPanel');
-    if (panel.classList.contains('hidden')) return;
-    if (event.key === 'Escape') { event.preventDefault(); toggleDownloads(false); }
-    if (event.key === 'Tab') {
-      const items = [...panel.querySelectorAll('button:not(:disabled)')];
-      const first = items[0], last = items.at(-1);
-      if (event.shiftKey && (document.activeElement === first || document.activeElement === panel)) { event.preventDefault(); last?.focus(); }
-      else if (!event.shiftKey && (document.activeElement === last || document.activeElement === panel)) { event.preventDefault(); first?.focus(); }
-    }
-  });
   $('accentColor').addEventListener('input',event => save({accentColor:event.target.value}));
   $('resetAccentBtn').addEventListener('click',() => save({accentColor:''}));
   $('backgroundDim').addEventListener('input',event => save({backgroundDim:Number(event.target.value)}));
   $('resetBackgroundBtn').addEventListener('click',() => save({customBackground:''}));
   $('resetAppearanceBtn').addEventListener('click',() => { save(defaults); syncFriends(!narrow()); });
-  $('chooseBackgroundBtn').addEventListener('click',async () => {
-    try { const image = await window.launcher.chooseBackground(); if (image?.dataUrl) save({customBackground:image.dataUrl}); } catch(error) { notify(error.message); }
+  $('chooseBackgroundBtn').addEventListener('click', () => $('backgroundFileInput').click());
+  $('backgroundFileInput').addEventListener('change', async event => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    const button = $('chooseBackgroundBtn');
+    button.disabled = true;
+    try {
+      const bytes = await prepareBackgroundImage(file);
+      const url = await window.launcher.saveBackgroundImage(bytes);
+      save({ customBackground: url });
+    } catch (error) { notify(error.message); }
+    finally { event.target.value = ''; button.disabled = false; }
   });
+  // Convert backgrounds saved by earlier releases once, keeping settings small.
+  let migratingBackground = false;
+  async function migrateBackground(value) {
+    if (migratingBackground || !String(value).startsWith('data:image/')) return;
+    migratingBackground = true;
+    const before = revision;
+    try {
+      const bytes = await prepareBackgroundImage(value);
+      if (before !== revision) return;
+      const url = await window.launcher.saveBackgroundImage(bytes);
+      if (before === revision) save({ customBackground: url });
+    } catch (error) { notify(error.message); }
+    finally { migratingBackground = false; }
+  }
   matchMedia('(max-width: 1050px)').addEventListener('change',() => syncFriends(!narrow() && !preferences.friendsCollapsed));
-  window.launcher.onDownloads(renderTasks);
-  window.launcher.getDownloads().then(renderTasks).catch(error => notify(`Activity unavailable: ${error.message}`));
 })();

@@ -92,6 +92,7 @@ async function test() {
   element('autoScroll').checked = true;
   const callbacks = {};
   const launcher = {
+    onLogsSnapshot: () => {},
     onGameLog: (cb) => { callbacks.append = cb; },
     onLogsCleared: (cb) => { callbacks.clear = cb; },
     onThemeChanged: (cb) => { callbacks.theme = cb; },
@@ -103,9 +104,11 @@ async function test() {
     ])
   };
   const ctx = vm.createContext({
-    console, Date, String, Set, Number, Array,
+    console, Date, String, Set, Number, Array, setTimeout, clearTimeout,
+    createLogStore: require('../src/log-store').createLogStore,
     document: {
       documentElement: { dataset: {} },
+      addEventListener() {}, hidden: false,
       getElementById: element,
       querySelectorAll: (selector) => selector === '[data-source]' ? sources : selector === '[data-level]' ? levels : []
     },
@@ -135,6 +138,7 @@ async function test() {
   assert.equal(ctx.document.documentElement.dataset.theme, 'classic');
   levels[0].click(); // Reset the severity filter before testing injected output.
   callbacks.append({ id: 'new', type: 'game', line: '<script>alert("not executed")</script>', at: 20000 });
+  await new Promise(resolve => setTimeout(resolve, 120));
   assert.equal(element('totalCount').textContent, '3');
   assert.ok(element('logOutput').innerHTML.includes('&lt;script&gt;'), 'Log lines remain HTML-escaped');
   element('clearBtn').click();

@@ -1,3 +1,19 @@
+## v1.6.72 — Memory, notifications and backgrounds
+
+- Removed the Downloads button, panel, tracking service and its IPC endpoints. File downloads, Java installation, content installs and automatic launcher updates retain their original progress/status flows. Concurrent requests still share one download/install and release their promise entries on completion or failure.
+- Logs retain at most 1,500 entries and 512 Ki characters of message text, truncating individual lines at 8 Ki characters. Home no longer receives or stores hidden log output. The detached console batches rendering, shows the latest 600 matching rows and preserves search, source/severity filters, clear and autoscroll within retained history.
+- Player previews render on texture/drag changes and release their WebGL resources when hidden, minimized or navigating away. Returning to Home recreates the same draggable player. Repeated settings updates reuse the loaded skin. Project metadata and open-chat messages have bounded caches; hidden windows suspend UI audio.
+- Satellite messages, friend requests, acceptances and game/server activity use native desktop notifications. In-app Satellite popup duplicates are removed. Notifications remain quiet during Minecraft launch/gameplay and in DND; chat, presence and unread badges stay live.
+- Background uploads support Chromium's image formats, including PNG, JPEG, WebP, GIF, AVIF, BMP, SVG and ICO. Images of any aspect ratio are centered and zoomed to fill Home, with edge cropping where needed. The old 3 MB limit is removed. Uploads are normalized to a static PNG with a maximum 2,048-pixel edge, saved separately on disk and referenced by a short local asset URL. Existing base64 backgrounds migrate automatically. Animated images use a still frame.
+
+Validation: 25 offline regression scripts passed against LF and CRLF fixtures, including original launch/account/content/updater contracts. Electron UI, four window/zoom layout combinations, actual-main IPC/branding/log-window smoke tests, background formats/proportions/persistence/migration, and log/preview lifecycle stress tests passed on Windows. Test profiles are isolated from real player data. A 4,000-message synthetic stress run retained 522,951 log characters rather than 5,167,500 and eliminated 8,299,056 characters of hidden DOM text; renderer private memory was about 42 MiB lower after that workload. This is one local measurement, not a fixed total-RAM saving.
+
+Commands: `npm run verify:ui`, `npm run verify:line-endings`, `npm run verify:electron`, `npm run verify:layout`, `npm run verify:backgrounds`, `npm run verify:memory`, and `node scripts/verify-main-smoke.cjs`. The memory comparison uses v1.6.71 only when its development checkout is present; otherwise it verifies the new implementation alone.
+
+The Windows installer is a local unsigned build. No release is published by these files; old Electron installations receive it after the normal release to the unchanged GitHub update feed. Live Microsoft sign-in, real Minecraft gameplay, live Satellite delivery and Linux/macOS runtime were not exercised in these offline checks.
+
+---
+
 ## v1.6.71 — Windows CI line-ending fix
 
 The v1.6.70 Windows release job failed in verify-v1643.js because its source assertion expected LF line endings, while the Windows checkout used CRLF. Regression source reads now normalize CRLF without changing binary reads or weakening the assertions. Git checkout rules keep text files LF (Windows batch files CRLF), and new checks execute all 24 regression scripts against both LF and CRLF source fixtures. A non-publishing Windows/Linux/macOS verification workflow runs on branches and pull requests. No launcher runtime or UI changes are included in this patch.

@@ -1,12 +1,10 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('launcher', {
-  getDownloads: () => ipcRenderer.invoke('downloads:list'),
-  clearDownloads: () => ipcRenderer.invoke('downloads:clear'),
-  retryDownload: (id) => ipcRenderer.invoke('downloads:retry', id),
+  saveBackgroundImage: (bytes) => ipcRenderer.invoke('appearance:save-background', bytes),
+  subscribeLogs: (enabled) => ipcRenderer.invoke('logs:subscribe', enabled),
+  onLogsSnapshot: (callback) => ipcRenderer.on('logs-snapshot', (_event, data) => callback(data)),
   saveAppearance: (preferences) => ipcRenderer.invoke('appearance:save', preferences),
-  chooseBackground: () => ipcRenderer.invoke('appearance:choose-background'),
-  onDownloads: (callback) => ipcRenderer.on('downloads-changed', (_event, data) => callback(data)),
   onAppearanceChanged: (callback) => ipcRenderer.on('appearance-changed', (_event, data) => callback(data)),
   getSettings: () => ipcRenderer.invoke('settings:get'),
   saveSettings: (settings) => ipcRenderer.invoke('settings:save', settings),
@@ -75,6 +73,7 @@ contextBridge.exposeInMainWorld('launcher', {
   onGameState: (callback) => ipcRenderer.on('game-state', (_event, data) => callback(data)),
   onGameLog: (callback) => ipcRenderer.on('game-log', (_event, data) => callback(data)),
   onWindowMaximized: (callback) => ipcRenderer.on('window-maximized', (_event, state) => callback(state)),
+  onWindowVisibility: (callback) => ipcRenderer.on('window-visibility', (_event, visible) => callback(visible)),
   onUiScale: (callback) => ipcRenderer.on('ui-scale', (_event, data) => callback(data)),
   onLogsCleared: (callback) => ipcRenderer.on('logs-cleared', () => callback()),
   onThemeChanged: (callback) => ipcRenderer.on('theme-changed', (_event, theme) => callback(theme)),

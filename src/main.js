@@ -1,6 +1,8 @@
-const { app, BrowserWindow, ipcMain, shell, dialog, nativeImage, Notification, session } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, dialog, nativeImage, Notification, session, protocol, net } = require('electron');
 const path = require('path');
-const { createDownloadTracker } = require('./download-tracker');
+const { createLogStore } = require('./log-store');
+const { createBackgroundStore } = require('./background-store');
+protocol.registerSchemesAsPrivileged([{ scheme: 'spector-background', privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
 const { normalizeAppearance } = require('./appearance');
 const { configureWindowBranding } = require('./window-branding');
 const { validateUpdateConfig } = require('./update-config');
@@ -49,6 +51,11 @@ const CURSEFORGE_WEB_API = 'https://www.curseforge.com/api/v1';
 const CURSEFORGE_GAME_ID = 432;
 const CURSEFORGE_PAGE_SIZE = 24;
 const curseForgeProjectCache = new Map();
+function cacheCurseForgeProject(id, project) {
+  curseForgeProjectCache.delete(id);
+  curseForgeProjectCache.set(id, project);
+  if (curseForgeProjectCache.size > 64) curseForgeProjectCache.delete(curseForgeProjectCache.keys().next().value);
+}
 let curseForgeCoreRejected = false;
 let runtimeSecrets = {};
 try { runtimeSecrets = JSON.parse(fs.readFileSync(path.join(__dirname, 'runtime-secrets.json'), 'utf8')); } catch {}
@@ -77,9 +84,17 @@ const JAVA_RUNTIME_DOWNLOAD_DIR = path.join(LAUNCHER_DATA, 'downloads');
 
 let mainWindow;
 let logWindow;
-const logBuffer = [];
-const MAX_LOG_LINES = 2500;
-const downloads = createDownloadTracker((snapshot) => send('downloads-changed', snapshot));
+const logStore = createLogStore();
+const logBuffer = logStore.entries;
+let embeddedLogsSubscribed = false;
+let saveBackgroundImage;
+let backgroundWriteQueue = Promise.resolve();
+const activeFileDownloads = new Map();
+const activeContentInstalls = new Map();
+function shareOperation(map, key, operation) {
+  if (!map.has(key)) map.set(key, Promise.resolve().then(operation).finally(() => map.delete(key)));
+  return map.get(key);
+}
 let activeGameProcess = null;
 let activeGameVersion = null;
 let activeGameServerAddress = null;
@@ -768,6 +783,7 @@ function downloadJavaArchive(url, destination, { redirects = 8, onProgress = nul
 
         const total = Number(res.headers['content-length']) || 0;
         let received = 0;
+        let previousPercent = -1;
         let settled = false;
         const output = fs.createWriteStream(destination);
         const fail = (error) => {
@@ -992,7 +1008,7 @@ async function ensureManagedJava(major, { force = false } = {}) {
   }
 
   if (!javaInstallPromises.has(major)) {
-    javaInstallPromises.set(major, downloads.run('java:' + major, 'Java ' + major, 'java', () => installManagedJava(major)).finally(() => javaInstallPromises.delete(major)));
+    javaInstallPromises.set(major, installManagedJava(major).finally(() => javaInstallPromises.delete(major)));
   }
   return javaInstallPromises.get(major);
 }
@@ -1168,6 +1184,9 @@ function createWindow() {
 
   configureWindowBranding(mainWindow);
   mainWindow.loadFile(path.join(__dirname, 'index.html'));
+  const announceVisibility = () => send('window-visibility', mainWindow.isVisible() && !mainWindow.isMinimized());
+  for (const event of ['show', 'hide', 'minimize', 'restore']) mainWindow.on(event, announceVisibility);
+  mainWindow.webContents.on('did-finish-load', announceVisibility);
   mainWindow.once('ready-to-show', async () => {
     const settings = await loadSettings();
     applyUiScale(settings.uiScale);
@@ -1307,6 +1326,7 @@ function createLogWindow(theme = 'classic') {
       logWindow.hide();
     }
   });
+  logWindow.on('show', () => { if (!logWindow.webContents.isLoading()) logWindow.webContents.send('logs-snapshot', logBuffer.slice()); });
   logWindow.on('closed', () => { logWindow = null; });
   logWindow.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:\/\//i.test(url)) shell.openExternal(url);
@@ -1337,9 +1357,6 @@ function makeIpcSafe(value, seen = new WeakSet()) {
 }
 
 function send(channel, payload) {
-  downloads.observe(channel, payload);
-  if (channel === 'update-state') downloads.updater(payload);
-  if (channel === 'game-state') downloads.game(payload);
   if (!mainWindow || mainWindow.isDestroyed()) return;
   try {
     mainWindow.webContents.send(channel, makeIpcSafe(payload));
@@ -1349,10 +1366,10 @@ function send(channel, payload) {
 }
 
 function sendLogPayload(payload) {
-  send('game-log', payload);
+  if (embeddedLogsSubscribed) send('game-log', payload);
   // A native close can race with log delivery. Logging is best-effort and
   // must never throw into Minecraft installation/launch work.
-  if (logWindow && !logWindow.isDestroyed() && !logWindow.webContents.isDestroyed()) {
+  if (logWindow && !logWindow.isDestroyed() && logWindow.isVisible() && !logWindow.isMinimized() && !logWindow.webContents.isDestroyed()) {
     try { logWindow.webContents.send('game-log', payload); }
     catch (error) { console.warn('[Logs] Detached window unavailable:', error.message); }
   }
@@ -1372,14 +1389,13 @@ function log(line, type = 'launcher') {
   const payload = {
     id: `${at}-${logBuffer.length}-${Math.random().toString(36).slice(2, 7)}`,
     type: String(type || 'launcher'),
-    level: classifyLogLevel(text, type),
+    level: classifyLogLevel(text.slice(0, 8192), type),
     line: text,
     at,
     iso: new Date(at).toISOString()
   };
-  logBuffer.push(payload);
-  if (logBuffer.length > MAX_LOG_LINES) logBuffer.splice(0, logBuffer.length - MAX_LOG_LINES);
-  sendLogPayload(payload);
+  const stored = logStore.append(payload);
+  sendLogPayload(stored);
 }
 
 
@@ -2249,6 +2265,10 @@ function handleSatellitePacket(packet) {
     }
   }
 
+  if (packet.type === 'friend.accepted' && satelliteDesktopNotificationsEnabled()) {
+    showNativeNotification('Friend Request Accepted', `${packet.user?.username || 'Friend'} accepted your SpectorClient friend request.`, { kind: 'satellite-friend-accepted' });
+  }
+
   if (['friend.request', 'friend.accepted', 'friend.denied', 'friend.removed'].includes(packet.type)) {
     refreshSatelliteFriends().catch((error) => log(`[Satellite] Could not refresh friends after ${packet.type}: ${error.message}`, 'debug'));
   }
@@ -2416,7 +2436,7 @@ async function connectSatelliteForSelectedAccount({ force = false } = {}) {
 }
 
 async function downloadFile(url, destination, label, options = {}) {
-  return downloads.file('file:' + destination, label, (progress) => downloadFileBytes(url, destination, label, { ...options, progress }), { iconUrl: options.iconUrl || '' });
+  return shareOperation(activeFileDownloads, destination, () => downloadFileBytes(url, destination, label, options));
 }
 async function downloadFileBytes(url, destination, label, { silent = false, headers = {}, progress = () => {} } = {}) {
   const parsed = new URL(url);
@@ -2450,6 +2470,8 @@ async function downloadFileBytes(url, destination, label, { silent = false, head
           received += chunk.length;
           if (total > 0) {
             const percent = Math.min(100, Math.round((received / total) * 100));
+            if (percent === previousPercent) return;
+            previousPercent = percent;
             progress({ percent, text: 'Downloading… ' + percent + '%' });
             if (!silent) send('install-state', { step: label, text: `Downloading ${label}… ${percent}%`, percent });
           }
@@ -3000,7 +3022,7 @@ async function searchCurseForgeContent(gameVersion, contentType, query, page = 1
   const hits = Array.isArray(data?.data) ? data.data : [];
   for (const hit of hits) {
     const id = String(hit?.id || '');
-    if (id) curseForgeProjectCache.set(id, hit);
+    if (id) cacheCurseForgeProject(id, hit);
   }
   const total = Math.max(0, Number(data?.pagination?.totalCount ?? (index + hits.length)) || 0);
   const totalPages = Math.max(1, Math.ceil(total / CURSEFORGE_PAGE_SIZE));
@@ -3051,7 +3073,7 @@ async function getCurseForgeProject(projectId) {
   try {
     const data = await curseForgeCoreRequest(`/mods/${encodeURIComponent(id)}`);
     if (data?.data) {
-      curseForgeProjectCache.set(id, data.data);
+      cacheCurseForgeProject(id, data.data);
       return data.data;
     }
   } catch (error) {
@@ -3207,7 +3229,6 @@ async function installModrinthContentVersion(gameVersion, contentType, version, 
   }
 
   const project = await request(`${MODRINTH_API}/project/${encodeURIComponent(version.project_id)}`);
-  downloads.describeCurrent({ title: project?.title || 'Installing mod', iconUrl: project?.icon_url || '' });
   if (type === 'mods' && isFabricClient(selectedVersion) && project?.slug === FABRIC_API_PROJECT) {
     await ensureFabricApi(selectedVersion);
     return { title: project.title || 'Fabric API', core: true, source: 'modrinth', projectId: FABRIC_API_PROJECT };
@@ -3410,7 +3431,6 @@ async function installCurseForgeContent(gameVersion, contentType, projectId, { d
     }
   }
 
-  downloads.describeCurrent({ title: project.name || 'Installing mod', iconUrl: project?.logo?.thumbnailUrl || project?.logo?.url || '' });
   const filename = path.basename(String(file.fileName || ''));
   if (!filename || !contentFilenameAllowed(type, filename)) throw new Error(`The selected CurseForge file is not a supported ${config.extensions.join('/')} file.`);
   const directory = getContentDir(type, selectedVersion);
@@ -3774,9 +3794,6 @@ async function setMinecraftCape(accountId, capeId) {
 // IPC
 // ---------------------------
 
-ipcMain.handle('downloads:list', () => downloads.snapshot());
-ipcMain.handle('downloads:clear', () => downloads.clear());
-ipcMain.handle('downloads:retry', (_event, id) => downloads.retry(id));
 ipcMain.handle('appearance:save', async (_event, preferences) => {
   const current = await loadSettings();
   const saved = await saveSettings({ ...current, ...normalizeAppearance({ ...current, ...preferences }) });
@@ -3784,16 +3801,15 @@ ipcMain.handle('appearance:save', async (_event, preferences) => {
   if (logWindow && !logWindow.isDestroyed()) logWindow.webContents.send('appearance-changed', normalizeAppearance(saved));
   return normalizeAppearance(saved);
 });
-ipcMain.handle('appearance:choose-background', async () => {
-  const result = await dialog.showOpenDialog(mainWindow, { title: 'Choose a home background', properties: ['openFile'], filters: [{ name: 'Background image', extensions: ['png', 'jpg', 'jpeg', 'webp'] }] });
-  if (result.canceled || !result.filePaths?.[0]) return null;
-  const file = result.filePaths[0];
-  const stat = await fsp.stat(file);
-  if (stat.size > 3 * 1024 * 1024) throw new Error('Choose an image smaller than 3 MB.');
-  const bytes = await fsp.readFile(file);
-  const mime = bytes.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])) ? 'png' : bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255 ? 'jpeg' : bytes.toString('ascii',0,4) === 'RIFF' && bytes.toString('ascii',8,12) === 'WEBP' ? 'webp' : null;
-  if (!mime) throw new Error('Choose a valid PNG, JPEG, or WebP image.');
-  return { dataUrl: `data:image/${mime};base64,${bytes.toString('base64')}` };
+ipcMain.handle('appearance:save-background', (_event, bytes) => {
+  const operation = async () => {
+    const url = await saveBackgroundImage(bytes);
+    const current = await loadSettings();
+    await saveSettings({ ...current, customBackground: url });
+    return url;
+  };
+  backgroundWriteQueue = backgroundWriteQueue.catch(() => {}).then(operation);
+  return backgroundWriteQueue;
 });
 
 ipcMain.handle('settings:get', async () => ({ ...(await loadSettings()), gameDirectory: APPDATA_ROOT }));
@@ -3817,8 +3833,13 @@ ipcMain.handle('logs:open', async (_event, theme) => {
   return true;
 });
 ipcMain.handle('logs:get-history', async () => logBuffer.slice());
+ipcMain.handle('logs:subscribe', (event, enabled) => {
+  if (event.sender.id !== mainWindow?.webContents.id) return [];
+  embeddedLogsSubscribed = enabled === true;
+  return embeddedLogsSubscribed ? logBuffer.slice() : [];
+});
 ipcMain.handle('logs:clear', async () => {
-  logBuffer.length = 0;
+  logStore.clear();
   send('logs-cleared', true);
   if (logWindow && !logWindow.isDestroyed()) logWindow.webContents.send('logs-cleared', true);
   return true;
@@ -3979,7 +4000,7 @@ ipcMain.handle('content:list', async (_event, gameVersion, contentType) => {
 });
 ipcMain.handle('content:search', async (_event, gameVersion, contentType, provider, query, page) => searchContent(gameVersion, contentType, provider, query, page));
 ipcMain.handle('content:statuses', async (_event, gameVersion, contentType, provider, projectIds) => getContentStatuses(gameVersion, contentType, provider, projectIds));
-ipcMain.handle('content:install', async (_event, gameVersion, contentType, provider, projectId) => downloads.run('content:' + [gameVersion,contentType,provider,projectId].join(':'), 'Installing…', 'content', () => installContent(gameVersion, contentType, provider, projectId)));
+ipcMain.handle('content:install', async (_event, gameVersion, contentType, provider, projectId) => shareOperation(activeContentInstalls, [gameVersion,contentType,provider,projectId].join(':'), () => installContent(gameVersion, contentType, provider, projectId)));
 ipcMain.handle('content:remove', async (_event, gameVersion, contentType, filename) => removeInstalledContent(gameVersion, contentType, filename));
 
 // Backward-compatible Modrinth mod IPC names used by older renderer builds.
@@ -3991,7 +4012,7 @@ ipcMain.handle('mods:list', async (_event, gameVersion) => {
 });
 ipcMain.handle('mods:search', async (_event, gameVersion, query, page) => searchModrinthContent(gameVersion, 'mods', query, page));
 ipcMain.handle('mods:statuses', async (_event, gameVersion, projectIds) => getContentStatuses(gameVersion, 'mods', 'modrinth', projectIds));
-ipcMain.handle('mods:install', async (_event, gameVersion, projectId) => downloads.run('mod:' + gameVersion + ':' + projectId, 'Installing…', 'content', () => installModrinthProject(gameVersion, projectId)));
+ipcMain.handle('mods:install', async (_event, gameVersion, projectId) => shareOperation(activeContentInstalls, [gameVersion,'mods','modrinth',projectId].join(':'), () => installModrinthProject(gameVersion, projectId)));
 ipcMain.handle('mods:remove', async (_event, gameVersion, filename) => removeInstalledMod(gameVersion, filename));
 
 
@@ -4394,6 +4415,7 @@ app.whenReady().then(async () => {
   if (process.platform === 'darwin' && app.dock && fs.existsSync(BRAND_IMAGE_PATH)) {
     try { app.dock.setIcon(nativeImage.createFromPath(BRAND_IMAGE_PATH)); } catch {}
   }
+  saveBackgroundImage = createBackgroundStore(LAUNCHER_DATA, { protocol, net });
   configureNotificationPermissions();
   await ensureDirs();
   createWindow();

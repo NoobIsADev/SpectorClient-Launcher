@@ -162,7 +162,9 @@ function ensureSkinViewer() {
       canvas,
       width: 320,
       height: 400,
-      alpha: true
+      alpha: true,
+      renderPaused: true,
+      pixelRatio: Math.min(globalThis.devicePixelRatio || 1, 1.5)
     });
     // Both signed-in player skins and the bundled signed-out skin use this
     // exact same interactive skinview3d canvas and drag-to-rotate controls.
@@ -175,6 +177,8 @@ function ensureSkinViewer() {
     skinViewer.fov = 55;
     skinViewer.autoRotate = false;
     skinViewer.renderer.setClearColor(0x000000, 0);
+    const viewer = skinViewer;
+    viewer.controls.addEventListener?.('change', () => { if (!viewer.disposed) viewer.render?.(); });
     return skinViewer;
   } catch (error) {
     console.warn('3D skin preview unavailable; using 2D fallback:', error);
@@ -186,6 +190,8 @@ function ensureSkinViewer() {
 async function loadInteractiveSkin(account) {
   const viewer = ensureSkinViewer();
   if (!viewer) return false;
+  const key = account ? `${account.id}:${account.skinChangedAt || ""}:${account.skinUrl || ""}` : "steve";
+  if (viewer.spectorSkinKey === key) return true;
   const serial = ++skinLoadSerial;
   try {
     // A bundled Steve texture gives signed-out users the same rotating 3D
@@ -196,11 +202,16 @@ async function loadInteractiveSkin(account) {
     // signed-in players retain the exact previous account skin behaviour.
     if (account) await viewer.loadSkin(dataUrl);
     else await viewer.loadSkin(dataUrl, { model: 'default' });
-    if (serial !== skinLoadSerial) return false;
+    if (serial !== skinLoadSerial) {
+      if (viewer.disposed) viewer.resetSkin?.();
+      return false;
+    }
     viewer.controls.enabled = true;
     viewer.controls.enableRotate = true;
     viewer.controls.enableZoom = false;
     viewer.controls.enablePan = false;
+    viewer.spectorSkinKey = key;
+    viewer.render?.();
     return true;
   } catch {
     return false;
@@ -702,7 +713,7 @@ async function openSocialChat(userId) {
   renderSocialChatHeader();
   try {
     const data = await window.launcher.getMessages(socialChatUserId, 50, '');
-    socialMessages = Array.isArray(data.messages) ? data.messages : [];
+    socialMessages = Array.isArray(data.messages) ? data.messages.slice(-300) : [];
     renderSocialMessages();
     await window.launcher.markMessagesRead(socialChatUserId).catch(() => {});
     setTimeout(() => $('socialMessageInput')?.focus(), 50);
@@ -809,6 +820,8 @@ function showView(name, options = {}) {
   const nav = document.querySelector(`.rail-btn[data-view="${name}"]`);
   if (nav) { nav.classList.add('active'); nav.setAttribute('aria-current', 'page'); }
   $('accountDropdown').classList.add('hidden');
+  syncPreviewVisibility();
+  syncEmbeddedLogs();
 
   if (name === 'mods') {
     // Default Content to the Play version. The Mods dropdown can target another
@@ -866,6 +879,7 @@ function renderTopAccount() {
 }
 
 async function renderPlayer() {
+  if (document.hidden || globalThis.spectorWindowVisible === false || !$('view-home')?.classList.contains('active')) return;
   const account = selectedAccount();
   $('homeAccountName').textContent = account?.name || 'No account selected';
   const canvas = $('skinViewerCanvas');
@@ -878,7 +892,10 @@ async function renderPlayer() {
   fallback.removeAttribute('src');
 
   placeholder.classList.add('hidden');
-  const loaded = await loadInteractiveSkin(account);
+  const pendingSkin = loadInteractiveSkin(account);
+  const serial = skinLoadSerial;
+  const loaded = await pendingSkin;
+  if (serial !== skinLoadSerial) return;
   if (loaded && selectedAccount()?.id === (account?.id || undefined)) {
     canvas.classList.remove('hidden');
     return;
@@ -1036,13 +1053,15 @@ function syncCosmeticsPreview(account) {
 
   try {
     if (!cosmeticsSkinViewer) {
-      cosmeticsSkinViewer = new lib.SkinViewer({ canvas, width: 290, height: 315, alpha: true });
+      cosmeticsSkinViewer = new lib.SkinViewer({ canvas, width: 290, height: 315, alpha: true, renderPaused: true, pixelRatio: 1 });
       cosmeticsSkinViewer.controls.enableRotate = true;
       cosmeticsSkinViewer.controls.enablePan = false;
       cosmeticsSkinViewer.controls.enableZoom = false;
       cosmeticsSkinViewer.zoom = 0.84;
       cosmeticsSkinViewer.fov = 55;
       cosmeticsSkinViewer.renderer.setClearColor(0x000000, 0);
+      const viewer = cosmeticsSkinViewer;
+      viewer.controls.addEventListener('change', () => { if (!viewer.disposed) viewer.render(); });
     }
   } catch (error) {
     console.warn('Skins: 3D preview unavailable:', error);
@@ -1056,6 +1075,7 @@ function syncCosmeticsPreview(account) {
       const variant = pending ? skinChangeState.variant : (account.skinVariant || 'classic');
       await cosmeticsSkinViewer.loadSkin(texture, { model: variant === 'slim' ? 'slim' : 'default' });
       if (serial !== cosmeticsPreviewSerial || !$('view-cosmetics')?.classList.contains('active')) return;
+      cosmeticsSkinViewer.render();
       canvas.classList.remove('hidden');
       fallback.classList.add('hidden');
       $('cosmeticsPreviewCaption').textContent = pending
@@ -2206,6 +2226,7 @@ $('socialMessageForm').addEventListener('submit', async (event) => {
     const result = await window.launcher.sendMessage(socialChatUserId, message);
     if (result?.message && !socialMessages.some((entry) => entry.id === result.message.id)) {
       socialMessages.push(result.message);
+      if (socialMessages.length > 300) socialMessages.splice(0, socialMessages.length - 300);
       renderSocialMessages();
     }
   } catch (error) {
@@ -2233,10 +2254,6 @@ window.launcher.onSocialState((next) => {
   if (account && next.accountId) socialConnectAccountId = account.id;
   renderSocial();
 });
-function satelliteToastNotificationsEnabled() {
-  return !gameRunning && !launching && !stoppingGame;
-}
-
 window.launcher.onSocialEvent((packet) => {
   window.spectorVisuals?.socialEvent(packet, socialChatUserId, socialState.me?.id);
   if (!packet?.type) return;
@@ -2247,12 +2264,10 @@ window.launcher.onSocialEvent((packet) => {
     if (socialChatUserId && otherId === String(socialChatUserId)) {
       if (!socialMessages.some((entry) => entry.id === message.id)) {
         socialMessages.push(message);
+      if (socialMessages.length > 300) socialMessages.splice(0, socialMessages.length - 300);
         renderSocialMessages();
       }
       if (String(message.to) === meId && (window.spectorVisuals?.isChatVisible() ?? true)) window.launcher.markMessagesRead(socialChatUserId).catch(() => {});
-    } else if (String(message.to) === meId && satelliteToastNotificationsEnabled()) {
-      const sender = socialFriendById(message.from);
-      showToast(`${sender?.username || 'Friend'}: ${String(message.text || '').slice(0, 72)}`, 4200);
     }
   }
   if (packet.type === 'typing' && socialChatUserId && String(packet.userId) === String(socialChatUserId)) {
@@ -2261,12 +2276,6 @@ window.launcher.onSocialEvent((packet) => {
       clearTimeout(socialTypingTimer);
       socialTypingTimer = setTimeout(() => $('socialTyping').classList.add('hidden'), 1800);
     }
-  }
-  if (packet.type === 'friend.request' && satelliteToastNotificationsEnabled()) {
-    showToast(`${packet.from?.username || 'Someone'} sent you a friend request.`, 3600);
-  }
-  if (packet.type === 'friend.accepted' && satelliteToastNotificationsEnabled()) {
-    showToast(`${packet.user?.username || 'Friend'} accepted your request.`, 3200);
   }
   if (packet.type === 'friend.removed' && socialChatUserId && String(packet.userId) === String(socialChatUserId)) closeSocialChat();
 });
@@ -2368,16 +2377,40 @@ window.launcher.onUpdateState((data) => {
   }
 });
 
-window.launcher.onGameLog((data) => {
+const embeddedLogStore = createLogStore();
+let embeddedLogTimer = null;
+let embeddedLogRevision = 0;
+function renderEmbeddedLogs() {
+  embeddedLogTimer = null;
+  if (document.hidden || globalThis.spectorWindowVisible === false || !$('view-logs')?.classList.contains('active')) return;
   const output = $('logOutput');
-  if (output.textContent === 'No logs yet.') output.textContent = '';
-  output.textContent += `[${data.type}] ${data.line}\n`;
+  output.textContent = embeddedLogStore.entries.map(entry => '[' + entry.type + '] ' + entry.line).join('\n') || 'No logs yet.';
   output.scrollTop = output.scrollHeight;
+}
+function syncEmbeddedLogs() {
+  const active = !document.hidden && globalThis.spectorWindowVisible !== false && $('view-logs')?.classList.contains('active');
+  const revision = ++embeddedLogRevision;
+  embeddedLogStore.clear();
+  clearTimeout(embeddedLogTimer);
+  $('logOutput').textContent = 'No logs yet.';
+  void window.launcher.subscribeLogs(Boolean(active)).then(history => {
+    if (revision !== embeddedLogRevision || !active) return;
+    const pending = embeddedLogStore.entries.slice();
+    embeddedLogStore.clear();
+    const ids = new Set();
+    for (const entry of [...history, ...pending]) if (!ids.has(entry.id)) { ids.add(entry.id); embeddedLogStore.append(entry); }
+    renderEmbeddedLogs();
+  }).catch(error => console.warn('Could not subscribe to logs:', error));
+}
+window.launcher.onGameLog(data => {
+  if (document.hidden || globalThis.spectorWindowVisible === false || !$('view-logs')?.classList.contains('active')) return;
+  embeddedLogStore.append(data);
+  if (!embeddedLogTimer) embeddedLogTimer = setTimeout(renderEmbeddedLogs, 100);
 });
 window.launcher.onLogsCleared(() => {
+  embeddedLogStore.clear();
   $('logOutput').textContent = 'No logs yet.';
 });
-
 
 async function ensureNotificationPermission() {
   try {
@@ -2404,11 +2437,10 @@ async function ensureNotificationPermission() {
 
 (async function init() {
   try {
-    const [loadedSettings, loadedClientInfo, gameStatus, logHistory, loadedSocialState] = await Promise.all([
+    const [loadedSettings, loadedClientInfo, gameStatus, loadedSocialState] = await Promise.all([
       window.launcher.getSettings(),
       window.launcher.getClientInfo(),
       window.launcher.getGameStatus(),
-      window.launcher.getLogHistory(),
       window.launcher.getSocialState()
     ]);
     settings = loadedSettings;
@@ -2421,9 +2453,6 @@ async function ensureNotificationPermission() {
     renderPlatformPaths();
     renderAllAccountUI();
     renderSocial();
-    if (Array.isArray(logHistory) && logHistory.length) {
-      $('logOutput').textContent = logHistory.map((entry) => `[${entry.type || 'launcher'}] ${entry.line || ''}`).join('\n') + '\n';
-    }
     renderVersionDropdowns();
     // Ask Chromium/Electron for notification permission where the OS exposes a
     // request flow. Linux native notifications work through the desktop server.
@@ -2432,3 +2461,43 @@ async function ensureNotificationPermission() {
     $('status').textContent = `Startup error: ${error.message}`;
   }
 })();
+
+function releasePreview(viewer, canvasId) {
+  if (!viewer) return;
+  viewer.dispose();
+  viewer.composer?.dispose();
+  viewer.renderer.forceContextLoss?.();
+  const canvas = $(canvasId);
+  if (canvas) canvas.replaceWith(canvas.cloneNode(false));
+}
+function syncPreviewVisibility() {
+  const home = !document.hidden && globalThis.spectorWindowVisible !== false && $('view-home')?.classList.contains('active');
+  if (!home && skinViewer) {
+    skinLoadSerial++;
+    releasePreview(skinViewer, 'skinViewerCanvas');
+    skinViewer = null;
+  }
+  if (home && settings) void renderPlayer();
+  if ((document.hidden || globalThis.spectorWindowVisible === false || !$('view-cosmetics')?.classList.contains('active')) && cosmeticsSkinViewer) {
+    cosmeticsPreviewSerial++;
+    releasePreview(cosmeticsSkinViewer, 'cosmeticsViewerCanvas');
+    cosmeticsSkinViewer = null;
+    cosmeticsPreviewKey = '';
+  }
+}
+document.addEventListener('visibilitychange', () => {
+  syncPreviewVisibility();
+  syncEmbeddedLogs();
+  if (document.hidden) uiAudioContext?.suspend().catch(() => {});
+});
+window.launcher.onWindowVisibility?.(visible => {
+  globalThis.spectorWindowVisible = visible;
+  syncPreviewVisibility();
+  syncEmbeddedLogs();
+  if (!visible) uiAudioContext?.suspend().catch(() => {});
+});
+window.addEventListener('beforeunload', () => {
+  releasePreview(skinViewer, 'skinViewerCanvas');
+  releasePreview(cosmeticsSkinViewer, 'cosmeticsViewerCanvas');
+  uiAudioContext?.close().catch(() => {});
+});

@@ -14,7 +14,9 @@ const warningCount = document.getElementById('warningCount');
 const errorCount = document.getElementById('errorCount');
 const streamState = document.getElementById('streamState');
 
-let entries = [];
+const logStore = createLogStore();
+const entries = logStore.entries;
+let renderTimer = null;
 let sourceFilter = 'all';
 let levelFilter = 'all';
 let searchQuery = '';
@@ -102,42 +104,32 @@ function render({ preserveBottom = true } = {}) {
   if (!visible.length) {
     output.innerHTML = `<div class="log-empty">${entries.length ? 'No logs match the current filters.' : 'No logs yet.'}</div>`;
   } else {
-    output.innerHTML = visible.map(entryHtml).join('');
+    output.innerHTML = visible.slice(-600).map(entryHtml).join('');
+    streamState.textContent = visible.length > 600 ? 'Live · latest 600 matches' : 'Live';
   }
 
   if (autoScroll.checked && (preserveBottom || wasNearBottom)) output.scrollTop = output.scrollHeight;
 }
 
-function updateSummaryOnly() {
-  const visible = entries.filter(matches);
-  renderSummary(visible);
-  return visible;
+function scheduleRender() {
+  if (document.hidden || renderTimer) return;
+  renderTimer = setTimeout(() => { renderTimer = null; render(); }, 100);
 }
-
 function append(entry) {
-  const normalized = normalizeEntry(entry, entries.length);
-  entries.push(normalized);
-  if (entries.length > 2500) {
-    entries = entries.slice(-2500);
-    render();
-    return;
-  }
-
-  const visible = updateSummaryOnly();
-  if (!matches(normalized)) {
-    if (!visible.length) output.innerHTML = '<div class="log-empty">No logs match the current filters.</div>';
-    return;
-  }
-
-  const empty = output.querySelector('.log-empty');
-  if (empty) empty.remove();
-  output.insertAdjacentHTML('beforeend', entryHtml(normalized));
-  if (autoScroll.checked) output.scrollTop = output.scrollHeight;
+  logStore.append(normalizeEntry(entry, entries.length));
+  scheduleRender();
 }
+function applySnapshot(history) {
+  logStore.clear();
+  for (const entry of Array.isArray(history) ? history : []) logStore.append(normalizeEntry(entry));
+  render();
+}
+window.launcher.onLogsSnapshot(applySnapshot);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) render(); });
 
 window.launcher.onGameLog(append);
 window.launcher.onLogsCleared(() => {
-  entries = [];
+  logStore.clear();
   render();
 });
 
@@ -182,8 +174,9 @@ autoScroll.addEventListener('change', () => {
     applyLogTheme(theme);
 
     const history = await window.launcher.getLogHistory();
-    entries = Array.isArray(history) ? history.map(normalizeEntry) : [];
-    render();
+    const pending = entries.slice();
+    const ids = new Set((history || []).map(entry => entry.id));
+    applySnapshot([...(history || []), ...pending.filter(entry => !ids.has(entry.id))]);
   } catch (error) {
     output.innerHTML = `<div class="log-empty log-error">Could not load logs: ${escapeHtml(error.message)}</div>`;
   }

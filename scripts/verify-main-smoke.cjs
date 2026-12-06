@@ -21,7 +21,20 @@ const path=require('node:path');
     assert.equal(prefs.backgroundDim,44);
     assert.equal((await page.evaluate(()=>window.launcher.getSettings())).accentColor,'#b8dd9f');
     await page.evaluate(()=>window.launcher.saveAppearance({backgroundDim:35,accentColor:''}));
-    assert(Array.isArray(await page.evaluate(()=>window.launcher.getDownloads())));
+    assert.equal(await page.evaluate(()=>typeof window.launcher.getDownloads),'undefined');
+    await page.locator('[data-view="settings"]').click();
+    await page.locator('#backgroundFileInput').setInputFiles(path.join(__dirname,'../src/assets/steve-default.png'));
+    await page.waitForFunction(()=>!document.getElementById('chooseBackgroundBtn').disabled);
+    await page.waitForTimeout(400);
+    const withBackground=await page.evaluate(()=>window.launcher.getSettings());
+    assert(withBackground.customBackground.startsWith('spector-background://local/current?v='));
+    const persisted=JSON.parse(require('node:fs').readFileSync(path.join(isolatedUserData,'settings.json'),'utf8'));
+    assert.equal(persisted.customBackground,withBackground.customBackground,'Real settings file retains a short asset URL');
+    const decoded=await page.evaluate(async url=>{const image=new Image();image.src=url;await image.decode();return [image.naturalWidth,image.naturalHeight];},withBackground.customBackground);
+    assert.deepEqual(decoded,[64,64],'Real main protocol serves the uploaded file');
+    await page.locator('#resetBackgroundBtn').click();
+    await page.waitForTimeout(400);
+    await page.locator('[data-view="home"]').click();
     if (process.platform==='win32') {
       const branding=await instance.evaluate(({BrowserWindow,nativeImage})=>{
         const window=BrowserWindow.getAllWindows()[0], details=window.__qaAppDetails;
@@ -40,6 +53,6 @@ const path=require('node:path');
     await logs.screenshot({path:'.qa/screenshots/logs-real.png',animations:'disabled'});
     await page.screenshot({path:'.qa/screenshots/home-real.png',animations:'disabled'});
     assert.deepEqual(errors,[]);
-    console.log('PASS actual Electron main: isolated settings, new IPC handlers, persisted appearance, activity snapshot and detached log window.');
+    console.log('PASS actual Electron main: isolated settings, new IPC handlers, persisted appearance, Downloads removal and detached log window.');
   } finally { await instance.close(); }
 })().catch(e=>{console.error(e);process.exitCode=1;});

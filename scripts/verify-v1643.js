@@ -73,8 +73,11 @@ const delivered = [];
 Object.assign(ctx, {
   logWindow: {
     isDestroyed: () => false,
+    isVisible: () => true,
+    isMinimized: () => false,
     webContents: { isDestroyed: () => false, send: () => { throw Error('renderer closed'); } }
   },
+  embeddedLogsSubscribed: true,
   send: (...args) => delivered.push(args)
 });
 vm.runInContext(between(main, 'function sendLogPayload(', 'function classifyLogLevel('), ctx);

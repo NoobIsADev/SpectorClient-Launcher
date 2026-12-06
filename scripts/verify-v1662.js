@@ -135,7 +135,7 @@ vm.runInContext(fn(src['renderer.js'],'loadInteractiveSkin',true),skinCtx);
     closeSocialChat:()=>{},renderSocialMessages:()=>{},clearTimeout:()=>{},setTimeout:()=>0,
     $:()=>({classList:{toggle(){},add(){}},textContent:''})
   });
-  vm.runInContext(fn(src['renderer.js'],'satelliteToastNotificationsEnabled'),eventCtx);
+  assert(!src['renderer.js'].includes('satelliteToastNotificationsEnabled'), 'Satellite popups removed from renderer');
   let eventStart=src['renderer.js'].indexOf('window.launcher.onSocialEvent((packet) => {');
   let eventEnd=src['renderer.js'].indexOf('\n});',eventStart);
   assert(eventStart>=0&&eventEnd>eventStart);
@@ -146,12 +146,12 @@ vm.runInContext(fn(src['renderer.js'],'loadInteractiveSkin',true),skinCtx);
   assert.equal(toasts.length,0,'No renderer Satellite toasts while game runs');
   eventCtx.gameRunning=false;
   callback({type:'message.new',message:{id:'m2',from:'friend',to:'me',text:'Hello again'}});
-  assert.equal(toasts.length,1,'Satellite toasts resume after game closes');
+  assert.equal(toasts.length,0,'Native desktop owns Satellite notifications after game closes');
   eventCtx.gameRunning=true;
   eventCtx.socialChatUserId='friend';
   callback({type:'message.new',message:{id:'m3',from:'friend',to:'me',text:'Visible chat still works'}});
   assert.equal(eventCtx.socialMessages.length,1,'Messages still reach an open chat during gameplay');
-  assert.equal(toasts.length,1,'Active-chat messages have no extra toasts');
+  assert.equal(toasts.length,0,'Active-chat messages have no extra toasts');
   assert(src['renderer.js'].includes("if (!gameRunning && !selectedAccount()) {\n    await startAddAccount();"),'SIGN IN action must actually start Microsoft login');
   console.log('PASS: v1.6.62 native Satellite quiet mode, renderer toasts, signed-out Steve, grey SIGN IN, normal Play/Stop, asset integrity and account sign-in.');
 })().catch(e=>{console.error(e);process.exitCode=1;});
