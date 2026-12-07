@@ -11,6 +11,7 @@ const fsp = require('fs/promises');
 const crypto = require('crypto');
 const http = require('http');
 const https = require('https');
+const { pipeline } = require('stream');
 const { execFile, spawnSync } = require('child_process');
 const { Authflow } = require('prismarine-auth');
 const { Client } = require('minecraft-launcher-core');
@@ -783,7 +784,6 @@ function downloadJavaArchive(url, destination, { redirects = 8, onProgress = nul
 
         const total = Number(res.headers['content-length']) || 0;
         let received = 0;
-        let previousPercent = -1;
         let settled = false;
         const output = fs.createWriteStream(destination);
         const fail = (error) => {
@@ -2448,16 +2448,25 @@ async function downloadFileBytes(url, destination, label, { silent = false, head
 
   return new Promise((resolve, reject) => {
     const doDownload = (currentUrl, redirects = 8) => {
-      const req = https.get(currentUrl, {
-        headers: { 'User-Agent': USER_AGENT, Accept: '*/*', ...headers }
-      }, (res) => {
+      let response;
+      let writing = false;
+      try {
+        if (new URL(currentUrl).protocol !== 'https:') throw new Error(`${label} must use HTTPS.`);
+        const req = https.get(currentUrl, {
+          headers: { 'User-Agent': USER_AGENT, Accept: '*/*', ...headers }
+        }, (res) => {
+        try {
+        response = res;
         const status = res.statusCode || 0;
         if ([301, 302, 303, 307, 308].includes(status) && res.headers.location && redirects > 0) {
+          res.on('error', reject);
           res.resume();
-          doDownload(new URL(res.headers.location, currentUrl).toString(), redirects - 1);
+          try { doDownload(new URL(res.headers.location, currentUrl).toString(), redirects - 1); }
+          catch (error) { reject(error); }
           return;
         }
         if (status < 200 || status >= 300) {
+          res.on('error', reject);
           res.resume();
           reject(new Error(`${label} download failed with HTTP ${status}.`));
           return;
@@ -2465,33 +2474,39 @@ async function downloadFileBytes(url, destination, label, { silent = false, head
 
         const total = Number(res.headers['content-length'] || 0);
         let received = 0;
+        let previousPercent = -1;
         const out = fs.createWriteStream(temp);
+        writing = true;
         res.on('data', (chunk) => {
           received += chunk.length;
-          if (total > 0) {
+          try {
+            if (total <= 0) return;
             const percent = Math.min(100, Math.round((received / total) * 100));
             if (percent === previousPercent) return;
             previousPercent = percent;
             progress({ percent, text: 'Downloading… ' + percent + '%' });
             if (!silent) send('install-state', { step: label, text: `Downloading ${label}… ${percent}%`, percent });
-          }
+          } catch (error) { res.destroy(error); }
         });
-        res.pipe(out);
-        out.on('finish', async () => {
-          out.close();
+        pipeline(res, out, async (error) => {
+          writing = false;
+          if (error) { reject(error); return; }
           try {
             const stat = await fsp.stat(temp);
             if (!stat.size) throw new Error(`${label} downloaded as an empty file.`);
-            await fsp.rm(destination, { force: true }).catch(() => {});
             await fsp.rename(temp, destination);
             log(`${label} ready: ${destination}`);
             resolve(destination);
           } catch (e) { reject(e); }
         });
-        out.on('error', reject);
-      });
-      req.on('error', reject);
-      req.setTimeout(60000, () => req.destroy(new Error(`${label} download timed out.`)));
+        } catch (error) { res.destroy(); reject(error); }
+        });
+        req.on('error', error => {
+          if (writing) response.destroy(error);
+          else reject(error);
+        });
+        req.setTimeout(60000, () => req.destroy(new Error(`${label} download timed out.`)));
+      } catch (error) { reject(error); }
     };
     doDownload(url);
   }).catch(async (error) => {

@@ -1,3 +1,15 @@
+## v1.6.73 — Download crash fix
+
+Version 1.6.72 referenced `previousPercent` in the file downloader while declaring it in the separate Java-archive downloader. A response with a Content-Length header could throw `ReferenceError: previousPercent is not defined` during launch preparation or content installation. The resulting callback exception could also surface as `Parse Error: JS Exception`.
+
+The progress counter now belongs to each file transfer. Download streams use Node's pipeline error handling; interrupted responses, disk failures and progress callback exceptions reject the operation and remove the partial file. Existing files remain in place until the replacement download completes. HTTPS redirects, silent installs, whole-percent progress coalescing and concurrent-download deduplication remain supported. All v1.6.72 UI, memory, background and Satellite changes are retained.
+
+`npm run verify:downloads` runs the actual downloader against a local HTTPS server, including multiple chunks, parallel transfers, unknown-length responses, redirects, timeouts, interrupted streams, callback/disk errors, cleanup and recovery. It requires no accounts or public network services. The certificates under `scripts/fixtures` are self-signed localhost test fixtures and are excluded from the packaged application. This check also runs in the regression suite and LF/CRLF verification.
+
+The Windows installer is a local unsigned build; no release has been published. Live Minecraft gameplay, Microsoft login and live service behavior were not exercised by these offline checks.
+
+---
+
 ## v1.6.72 — Memory, notifications and backgrounds
 
 - Removed the Downloads button, panel, tracking service and its IPC endpoints. File downloads, Java installation, content installs and automatic launcher updates retain their original progress/status flows. Concurrent requests still share one download/install and release their promise entries on completion or failure.
