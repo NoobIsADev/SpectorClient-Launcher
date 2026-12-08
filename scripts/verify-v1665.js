@@ -66,31 +66,31 @@ async function testReconciliation() {
   installed.delete('26.3:AANobbMI');
   const before = resolutionCalls.length;
   await manager.ensureVersion('26.3','fabric');
-  assert.equal(installCalls.filter(x=>x==='26.3:AANobbMI').length,2, 'Missing previously installed JAR automatically restored');
-  assert(resolutionCalls.length>before,'Must actually resolve a compatible file again');
+  assert.equal(installCalls.filter(x=>x==='26.3:AANobbMI').length,1, 'A file removal must never reinstall');
+  assert.equal(resolutionCalls.length,before,'File removal skips resolution');
 
-  // Stale registry without a state file is *not* proof of a Remove click.
+  // Some older installs only have a registry record. Preserve folder removals there too.
   state.delete('26.3');
   installed.delete('26.3:AANobbMI');
   staleRegistry.add('26.3:AANobbMI');
   await manager.ensureVersion('26.3','fabric');
-  assert.equal(installCalls.filter(x=>x==='26.3:AANobbMI').length,3, 'Missing legacy registry file restored');
+  assert.equal(installCalls.filter(x=>x==='26.3:AANobbMI').length,1, 'Missing legacy registry file stays removed');
 
   // An explicit Remove action creates a durable opt-out for this version only.
   await manager.markRemoved('26.3','AANobbMI');
   installed.delete('26.3:AANobbMI');
   await manager.ensureVersion('26.3','fabric', { recheckUnavailable: true });
-  assert.equal(installCalls.filter(x=>x==='26.3:AANobbMI').length,3, 'Explicit removal must be respected');
+  assert.equal(installCalls.filter(x=>x==='26.3:AANobbMI').length,1, 'Explicit removal must be respected');
   assert.equal(state.get('26.3').projects.AANobbMI.status,'removed');
 
-  // Unsupported builds are rechecked on launcher upgrade, but remain excluded
+  // Unsupported builds are rechecked on Play and launcher upgrade, but remain excluded
   // if Modrinth reports no exact game version + loader match.
   assert.equal(state.get('26.3').projects.EIa1eiMm.status,'unsupported');
   supported.add('EIa1eiMm');
   await manager.ensureVersion('26.3','fabric');
   assert(!installed.has('26.3:EIa1eiMm'), 'Unsupported cache throttles repeated queries');
   await manager.ensureVersion('26.3','fabric', { recheckUnavailable:true });
-  assert(installed.has('26.3:EIa1eiMm'), 'Newly compatible build installs on upgrade recheck');
+  assert(installed.has('26.3:EIa1eiMm'), 'Newly compatible build installs on forced recheck');
 
   await manager.ensureVersion('1.8.9','forge', { recheckUnavailable:true });
   assert(!installCalls.some(x=>x.startsWith('1.8.9:')), 'Fabric-only versions never install for 1.8.9 Forge');
@@ -113,5 +113,5 @@ async function testStartupVersions() {
   } finally { await fsp.rm(tmp,{recursive:true,force:true}); }
 }
 
-Promise.all([testReconciliation(),testStartupVersions()]).then(()=>console.log('PASS v1.6.65: startup update backfill, missing JAR reinstall, explicit opt-outs, compatibility, Content navigation, empty-instance skip.'))
+Promise.all([testReconciliation(), testStartupVersions(), require('./verify-default-mod-launch')()]).then(()=>console.log('PASS default mods: startup backfill, real Play retries, client/filesystem removals, dependency opt-outs, concurrency and restart persistence.'))
   .catch(error=>{console.error(error);process.exitCode=1;});

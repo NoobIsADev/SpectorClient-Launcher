@@ -101,12 +101,11 @@ async function testInstallFlow() {
   clock += 15 * 60 * 1000 + 1;
   await manager.ensureVersion('1.21.11','fabric');
   assert.equal(states.get('1.21.11').projects['UlfKEvQE'].status,'unsupported');
-  // A missing old registry JAR should be repaired after an update, unless
-  // the user explicitly removed it through the Content page.
+  // A legacy registry record proves installation even without a scan record.
   states.delete('1.21.11');
   previouslyRegistered.add('1.21.11:PtjYWJkn');
   await manager.ensureVersion('1.21.11','fabric');
-  assert.equal(states.get('1.21.11').projects['PtjYWJkn'].status,'unsupported');
+  assert.equal(states.get('1.21.11').projects['PtjYWJkn'].status,'removed');
 }
 
 testInstallFlow().then(() => {

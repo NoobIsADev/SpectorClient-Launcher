@@ -43,7 +43,9 @@ if (Number(pkg.version.split('.')[2]) < 60) {
   }
 } else {
   assert(html.includes('id="playVersionMenu"') && html.includes('id="modsVersionMenu"'));
-  assert(ui.includes("['26.2', '26.3', '1.21.11', '1.8.9']"));
+  const fallbackHelper = ui.slice(ui.indexOf('function supportedGameVersions()'), ui.indexOf('function normalizeGameVersion('));
+  const fallback = vm.runInNewContext(fallbackHelper + '\nsupportedGameVersions()', { clientInfo: null });
+  for (const version of ['26.4', '26.2', '26.3', '1.21.11', '1.8.9']) assert(fallback.includes(version));
 }
 for (const id of ['java8Path', 'chooseJava8Btn', 'installJava8Btn', 'repairJava8Btn', 'settingsLoader']) {
   assert(html.includes(`id="${id}"`), `Missing ${id}`);

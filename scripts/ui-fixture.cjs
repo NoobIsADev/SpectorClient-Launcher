@@ -8,7 +8,7 @@ protocol.registerSchemesAsPrivileged([{ scheme: 'spector-background', privileges
 let saveBackgroundImage;
 let social = {connection:'disconnected',friends:[],incoming:[],outgoing:[],blocked:[]};
 globalThis.qaSeed = (next, nextSocial) => { settings = {...base,...next}; social = nextSocial || social; };
-const versions = ['26.2','26.3','1.21.11','1.8.9'].map(v=>({gameVersion:v,label:'SpectorClient '+v,loader:v==='1.8.9'?'forge':'fabric',modsDirectory:'SpectorClient/instances/'+v+'/mods',javaMajor:v==='1.8.9'?8:v==='1.21.11'?21:25}));
+const versions = ['26.4','26.2','26.3','1.21.11','1.8.9'].map(v=>({gameVersion:v,label:'SpectorClient '+v,loader:v==='1.8.9'?'forge':'fabric',modsDirectory:'SpectorClient/instances/'+v+'/mods',javaMajor:v==='1.8.9'?8:v==='1.21.11'?21:25}));
 const items = [
   {projectId:'sodium',title:'Sodium',author:'CaffeineMC',description:'A modern rendering engine that improves frame rates and keeps your world looking beautiful.',downloads:94000000,slug:'sodium'},
   {projectId:'iris',title:'Iris Shaders',author:'IrisShaders',description:'See your world in a different light with beautiful, compatible shader packs.',downloads:42000000},

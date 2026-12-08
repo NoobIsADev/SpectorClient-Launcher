@@ -23,19 +23,12 @@ const { DEFAULT_MODRINTH_PROJECTS, selectCompatibleVersion, createDefaultModMana
 const { findDefaultModStartupVersions } = require('./default-mod-startup');
 const { minecraftVersion, isMinecraft263, getCustomLaunchArguments, normalizeCustomJvmArgs, enforceFinalJvmArguments } = require('./launch-jvm');
 
-// Keep only one SpectorClient process alive. Multiple launcher processes can
-// keep files in the install directory locked and make an in-place update fail.
-// A second launch focuses the existing window instead.
-const hasSingleInstanceLock = app.requestSingleInstanceLock();
-if (!hasSingleInstanceLock) {
-  app.quit();
-}
-
 const PRODUCT_NAME = 'SpectorClient';
 const WINDOWS_APP_ID = 'client.spector.launcher';
 const WINDOWS_TOAST_CLSID = '{7C0F70F8-9A1B-4A7E-8C1E-7D2AF30F6C91}';
 const DEFAULT_GAME_VERSION = '26.2';
 const CLIENT_PROFILES = Object.freeze({
+  '26.4': { label: 'SpectorClient 26.4', modUrl: 'https://spectorclient.com/mod/download', javaMajor: 25, loader: 'fabric' },
   '26.2': { label: 'SpectorClient 26.2', modUrl: 'https://spectorclient.com/mod/download', javaMajor: 25, loader: 'fabric' },
   '26.3': { label: 'SpectorClient 26.3', modUrl: 'https://spectorclient.com/mod/download/26.3', javaMajor: 25, loader: 'fabric' },
   '1.21.11': { label: 'SpectorClient 1.21.11', modUrl: 'https://spectorclient.com/mod/download/1.21.11', javaMajor: 21, loader: 'fabric' },
@@ -81,9 +74,13 @@ const APPDATA_ROOT = process.env.APPDATA
   : path.join(app.getPath('appData'), 'spectorclient');
 const LAUNCHER_DATA = path.join(APPDATA_ROOT, 'launcher-data');
 app.setPath('userData', LAUNCHER_DATA);
+// Every entry point must lock the same profile, including shortcuts and restarts.
+const hasSingleInstanceLock = app.requestSingleInstanceLock();
+if (!hasSingleInstanceLock) app.quit();
 const JAVA_RUNTIME_DOWNLOAD_DIR = path.join(LAUNCHER_DATA, 'downloads');
 
 let mainWindow;
+let launcherWindowsReady = false;
 let logWindow;
 const logStore = createLogStore();
 const logBuffer = logStore.entries;
@@ -1162,6 +1159,18 @@ async function refreshWindowIcon() {
   }
 }
 
+function reopenLauncher() {
+  if (!launcherWindowsReady || updateInstallStarting) return;
+  backgroundForUpdate = false;
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    createWindow();
+    return;
+  }
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
+  mainWindow.focus();
+}
+
 function createWindow() {
   mainWindow = new BrowserWindow({
     width: 1240,
@@ -1187,10 +1196,13 @@ function createWindow() {
   const announceVisibility = () => send('window-visibility', mainWindow.isVisible() && !mainWindow.isMinimized());
   for (const event of ['show', 'hide', 'minimize', 'restore']) mainWindow.on(event, announceVisibility);
   mainWindow.webContents.on('did-finish-load', announceVisibility);
-  mainWindow.once('ready-to-show', async () => {
+  const window = mainWindow;
+  window.once('ready-to-show', async () => {
     const settings = await loadSettings();
+    if (window.isDestroyed() || updateInstallStarting) return;
     applyUiScale(settings.uiScale);
-    mainWindow.show();
+    window.show();
+    window.focus();
     refreshWindowIcon();
   });
 
@@ -1478,13 +1490,7 @@ function showNativeNotification(title, body, { version = '', kind = 'update' } =
       silent: false
     });
 
-    notice.on('click', () => {
-      if (mainWindow && !mainWindow.isDestroyed()) {
-        mainWindow.show();
-        if (mainWindow.isMinimized()) mainWindow.restore();
-        mainWindow.focus();
-      }
-    });
+    notice.on('click', () => reopenLauncher());
 
     notice.show();
     if (kind === 'available' && version) lastNativeUpdateNoticeVersion = version;
@@ -1662,15 +1668,13 @@ async function installDownloadedUpdateWhenSafe(reason = 'update downloaded') {
     try {
       if (logWindow && !logWindow.isDestroyed()) logWindow.destroy();
       if (mainWindow && !mainWindow.isDestroyed()) mainWindow.destroy();
-      app.releaseSingleInstanceLock();
-
       // isSilent=true: no installer wizard where supported. forceRunAfter=true:
       // restart the updated launcher after NSIS/AppImage replacement completes.
       autoUpdater.quitAndInstall(true, true);
     } catch (error) {
       updateInstallStarting = false;
       backgroundForUpdate = false;
-      if (mainWindow && !mainWindow.isDestroyed()) { mainWindow.show(); mainWindow.focus(); }
+      reopenLauncher();
       const message = error?.message || String(error);
       log(`[Updater] Could not start the update installer: ${message}`, 'updater');
       emitUpdateState('error', { text: `Could not install launcher update: ${message}` });
@@ -1899,6 +1903,10 @@ function setupAutoUpdater() {
   });
 
   autoUpdater.on('error', (error) => {
+    if (updateInstallStarting) {
+      updateInstallStarting = false;
+      reopenLauncher();
+    }
     if (!updateInstallPending) updateDownloadInProgress = false;
     handleUpdaterError(error, 'Update check failed');
   });
@@ -2765,7 +2773,7 @@ async function prepareClient(gameVersion = DEFAULT_GAME_VERSION) {
   const spectorMod = await ensureSpectorMod(selectedVersion);
   // Optional, removable Modrinth defaults. Only matching version/loader builds
   // are installed; explicit removals persist and network errors cannot block play.
-  await defaultModManager.ensureVersion(selectedVersion, modLoaderFor(selectedVersion))
+  await defaultModManager.ensureVersion(selectedVersion, modLoaderFor(selectedVersion), { recheckUnavailable: true })
     .catch((error) => log(`[Default mods] ${selectedVersion}: ${error.message}`, 'warn'));
   send('install-state', {
     step: 'Ready',
@@ -3258,10 +3266,6 @@ async function installModrinthContentVersion(gameVersion, contentType, version, 
   const key = registryStorageKey(type, 'modrinth', version.project_id);
   const previous = registry[key] || (type === 'mods' ? registry[String(version.project_id)] : null);
 
-  if (previous?.filename && previous.filename !== filename && !(type === 'mods' && isCoreModFilename(previous.filename, selectedVersion))) {
-    await fsp.rm(path.join(directory, path.basename(previous.filename)), { force: true, recursive: true }).catch(() => {});
-  }
-
   let alreadyInstalled = false;
   try {
     const stat = await fsp.stat(destination);
@@ -3282,6 +3286,9 @@ async function installModrinthContentVersion(gameVersion, contentType, version, 
   };
   if (key !== String(version.project_id) && registry[String(version.project_id)]?.source === 'modrinth') delete registry[String(version.project_id)];
   await saveContentRegistry(type, selectedVersion, registry);
+  if (previous?.filename && previous.filename !== filename && !(type === 'mods' && isCoreModFilename(previous.filename, selectedVersion))) {
+    await fsp.rm(path.join(directory, path.basename(previous.filename)), { force: true, recursive: true }).catch(() => {});
+  }
   log(`${alreadyInstalled ? 'Verified' : 'Installed'} ${selectedVersion} Modrinth ${config.singular}: ${registry[key].title} ${registry[key].versionNumber}`);
   return registry[key];
 }
@@ -3304,14 +3311,21 @@ const defaultModManager = createDefaultModManager({
     await fsp.writeFile(temp, JSON.stringify(state, null, 2));
     await fsp.rename(temp, target);
   },
-  findInstalled: async (gameVersion, projectId) => {
-    const registry = await loadModRegistry(gameVersion);
+  findInstalled: async (gameVersion, projectId, lastFilename) => {
+    let registry = {};
+    try { registry = JSON.parse(await fsp.readFile(getModRegistryPath(gameVersion), 'utf8')); }
+    catch (error) { if (error.code !== 'ENOENT') throw error; }
     const entry = registryEntryFor(registry, 'mods', 'modrinth', projectId);
-    if (!entry?.filename) return { present: false, wasRegistered: false };
-    const filename = path.basename(entry.filename);
-    const present = await fsp.stat(path.join(getModsDir(gameVersion), filename))
-      .then((stat) => stat.isFile() && stat.size > 0).catch(() => false);
-    return { present, wasRegistered: true };
+    if (!entry?.filename && !lastFilename) return { present: false, wasRegistered: false };
+    const filename = path.basename(entry?.filename || lastFilename);
+    try {
+      const stat = await fsp.stat(path.join(getModsDir(gameVersion), filename));
+      if (!stat.isFile() || !stat.size) throw new Error(`Invalid installed mod file: ${filename}`);
+      return { present: true, wasRegistered: true, filename };
+    } catch (error) {
+      if (error.code === 'ENOENT') return { present: false, wasRegistered: true, filename };
+      throw error;
+    }
   },
   resolveVersion: async (gameVersion, loader, projectId) => {
     const params = new URLSearchParams({
@@ -3321,7 +3335,7 @@ const defaultModManager = createDefaultModManager({
     return selectCompatibleVersion(versions, gameVersion, loader);
   },
   installVersion: async (gameVersion, version, { blockedProjects }) => {
-    await installModrinthContentVersion(gameVersion, 'mods', version, {
+    return installModrinthContentVersion(gameVersion, 'mods', version, {
       preinstalled: true, blockedProjects, visited: new Set()
     });
   },
@@ -3510,7 +3524,7 @@ async function removeInstalledContent(gameVersion, contentType, filename) {
   const directory = getContentDir(type, selectedVersion);
   const registry = await loadContentRegistry(type, selectedVersion);
   const removedEntry = Object.values(registry).find((item) => item?.filename === safeName);
-  if (type === 'mods' && removedEntry?.source === 'modrinth' && DEFAULT_MODRINTH_PROJECTS.includes(String(removedEntry.projectId))) {
+  if (type === 'mods' && removedEntry && (!removedEntry.source || removedEntry.source === 'modrinth') && DEFAULT_MODRINTH_PROJECTS.includes(String(removedEntry.projectId))) {
     await defaultModManager.markRemoved(selectedVersion, String(removedEntry.projectId));
   }
   await fsp.rm(path.join(directory, safeName), { force: true, recursive: true });
@@ -4411,14 +4425,8 @@ ipcMain.handle('external:open', async (_event, url) => {
   return true;
 });
 
-app.on('second-instance', () => {
-  if (!hasSingleInstanceLock) return;
-  if (mainWindow && !mainWindow.isDestroyed()) {
-    if (mainWindow.isMinimized()) mainWindow.restore();
-    mainWindow.show();
-    mainWindow.focus();
-  }
-});
+app.on('second-instance', reopenLauncher);
+app.on('activate', reopenLauncher);
 
 app.whenReady().then(async () => {
   if (!hasSingleInstanceLock) return;
@@ -4433,7 +4441,8 @@ app.whenReady().then(async () => {
   saveBackgroundImage = createBackgroundStore(LAUNCHER_DATA, { protocol, net });
   configureNotificationPermissions();
   await ensureDirs();
-  createWindow();
+  launcherWindowsReady = true;
+  reopenLauncher();
   setupAutoUpdater();
 
   // Warm up Java 25 for the default 26.2 client. SpectorClient 26.3 also
@@ -4466,9 +4475,6 @@ app.whenReady().then(async () => {
     connectSatelliteForSelectedAccount({ force: false }).catch((error) => log(`[Satellite] Startup connect failed: ${error.message}`, 'debug'));
   }, 1500).unref?.();
 
-  app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow();
-  });
 });
 
 app.on('before-quit', () => {

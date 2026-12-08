@@ -1,3 +1,10 @@
+## v1.6.74
+
+- Open a SpectorClient shortcut again to bring the launcher back when it is hidden or minimized, or when only the Logs window is open.
+- Windows updates refresh the target, icon and application identity of existing SpectorClient Desktop, Start Menu and standard taskbar shortcuts.
+- Select Minecraft 26.4 in Play or Content to use Fabric and Java 25. Its SpectorClient mod comes from [the official download](https://spectorclient.com/mod/download).
+- Each game launch retries optional default mods that were unavailable for the selected Minecraft version and loader. Removing a default through Content or deleting its installed JAR opts that version out of future automatic installs, including installs as another default's dependency.
+
 ## v1.6.73 — Download crash fix
 
 Version 1.6.72 referenced `previousPercent` in the file downloader while declaring it in the separate Java-archive downloader. A response with a Content-Length header could throw `ReferenceError: previousPercent is not defined` during launch preparation or content installation. The resulting callback exception could also surface as `Parse Error: JS Exception`.

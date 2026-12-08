@@ -85,7 +85,7 @@ async function play(platform, version, { saved = false, extraJvm = [], extraGame
     loadSettings: async () => config, saveSettings: async () => {},
     normalizeGameVersion: value => {
       const normalized = minecraftVersion(value);
-      return ['1.21.11','26.2','26.3'].includes(normalized) ? normalized : '26.2';
+      return ['1.21.11','26.2','26.4','26.3'].includes(normalized) ? normalized : '26.2';
     },
     getClientProfile: v => ({ javaMajor: minecraftVersion(v) === '1.21.11' ? 21 : 25 }),
     javaSettingsKey: major => major === 21 ? 'java21Path' : 'java25Path',
@@ -173,7 +173,7 @@ async function play(platform, version, { saved = false, extraJvm = [], extraGame
 
 async function run() {
   for (const platform of ['win32', 'linux', 'darwin']) {
-    for (const version of ['1.21.11','26.2','26.3','SpectorClient 26.3']) {
+    for (const version of ['1.21.11','26.2','26.4','26.3','SpectorClient 26.3']) {
       await play(platform, version);
       await play(platform, version, { saved: true });
       await play(platform, version, { saved: true, extraJvm: ['-XX:StackShadowPages=16', '-XX:+UseG1GC'], extraGame: ['--server', 'example.org'] });
@@ -184,6 +184,6 @@ async function run() {
   await play('win32', '26.3', { failClasspath: true });
   await play('linux', '26.3', { failClasspath: true, saved: true });
   await play('darwin', '26.3', { failClasspath: true, saved: true });
-  console.log('PASS: v1.6.55 Windows-only StackShadowPages; Linux/macOS pre-v1.6.53 JVM defaults; actual Fabric Play handler, saved profiles, 1.21.11/26.2/26.3, RAM/game flags, original child and exit tracking (39 runs).');
+  console.log('PASS: v1.6.55 Windows-only StackShadowPages; Linux/macOS pre-v1.6.53 JVM defaults; actual Fabric Play handler, saved profiles, 1.21.11/26.2/26.3, 26.4, RAM/game flags, original child and exit tracking.');
 }
 run().catch(error => { console.error(error); process.exitCode = 1; });

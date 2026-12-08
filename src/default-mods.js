@@ -44,42 +44,100 @@ function createDefaultModManager({ readState, writeState, findInstalled, resolve
     throw new TypeError('Missing default Modrinth mod installer dependency');
   }
 
-  async function ensureVersion(gameVersion, loader, { recheckUnavailable = false } = {}) {
+  // Serialize scans and removals for one instance. A Play request can share a
+  // forced scan, but cannot inherit a background scan's cooldown decisions.
+  function enqueue(version, kind, operation) {
+    const pending = inFlight.get(version);
+    if (pending && kind !== 'remove' && (pending.kind === kind || pending.kind === 'force')) {
+      return pending.promise;
+    }
+    const promise = (pending ? pending.promise.catch(() => {}) : Promise.resolve())
+      .then(operation).finally(() => {
+        if (inFlight.get(version)?.promise === promise) inFlight.delete(version);
+      });
+    inFlight.set(version, { kind, promise });
+    return promise;
+  }
+
+  function ensureVersion(gameVersion, loader, { recheckUnavailable = false } = {}) {
     const version = String(gameVersion);
-    if (inFlight.has(version)) return inFlight.get(version);
-    const task = (async () => {
+    return enqueue(version, recheckUnavailable ? 'force' : 'scan', async () => {
       const state = stateObject(await readState(version));
       const result = { installed: [], alreadyPresent: [], removed: [], unsupported: [], deferred: [], failed: [] };
-      const persist = async (projectId, status, detail = '') => {
-        state.projects[projectId] = { status, checkedAt: now(), ...(detail ? { detail } : {}) };
+      const blockedProjects = new Set();
+      const candidates = [];
+      async function persist(projectId, status, fields = {}) {
+        state.projects[projectId] = { status, checkedAt: now(), ...fields };
         await writeState(version, state);
-      };
+      }
+      function reportFailure(projectId, error) {
+        const detail = String(error?.message || error);
+        result.failed.push({ projectId, error: detail });
+        report({ version, projectId, type: 'error', text: `Optional default mod ${projectId}: ${detail}` });
+      }
+      async function retainInstalled(projectId, existing) {
+        const previous = state.projects[projectId];
+        await markPreinstalled(version, projectId);
+        if (previous?.status !== 'installed' || (existing.filename && previous.filename !== existing.filename)) {
+          await persist(projectId, 'installed', existing.filename ? { filename: existing.filename } : {});
+        }
+        result.alreadyPresent.push(projectId);
+      }
+
+      // Discover ALL removals first. An earlier Sodium add-on must not pull a
+      // deleted Sodium JAR back in as its dependency on the same launch.
       for (const projectId of DEFAULT_MODRINTH_PROJECTS) {
         const previous = state.projects[projectId] || {};
-        // Only an explicit Remove action opts out. Never infer a user opt-out
-        // from a missing JAR or a stale registry entry: after an update, missing
-        // optional defaults should be repaired on the next startup/Play/Content.
-        if (previous.status === 'removed') { result.removed.push(projectId); continue; }
+        if (previous.status === 'removed') {
+          blockedProjects.add(projectId);
+          result.removed.push(projectId);
+          continue;
+        }
+        let existing;
         try {
-          // Always verify physical presence, even if the last scan said
-          // "installed". Older launches may have left an installed marker
-          // behind when a mod file went missing.
-          const existing = await findInstalled(version, projectId);
-          if (existing?.present) {
-            await markPreinstalled(version, projectId);
-            if (previous.status !== 'installed') await persist(projectId, 'installed');
-            result.alreadyPresent.push(projectId);
-            continue;
-          }
-          // Respect retry windows for offline requests and incompatible
-          // versions, unless a launcher update is explicitly rechecking them.
-          // A vanished previously installed JAR is always eligible for repair.
-          const nextCheck = previous.status === 'unsupported' ? UNSUPPORTED_RECHECK_MS : previous.status === 'error' ? ERROR_RETRY_MS : 0;
-          if (!recheckUnavailable && previous.status !== 'installed'
-              && nextCheck && Number.isFinite(previous.checkedAt)
-              && now() - previous.checkedAt < nextCheck) {
-            result.deferred.push(projectId);
-            continue;
+          existing = await findInstalled(version, projectId, previous.filename);
+        } catch (error) {
+          // An unreadable directory is not evidence of removal or permission
+          // to overwrite a previously installed mod.
+          blockedProjects.add(projectId);
+          reportFailure(projectId, error);
+          continue;
+        }
+        if (existing?.present) {
+          await retainInstalled(projectId, existing);
+          continue;
+        }
+        if (previous.status === 'installed' || existing?.wasRegistered) {
+          blockedProjects.add(projectId);
+          await persist(projectId, 'removed');
+          result.removed.push(projectId);
+          continue;
+        }
+        const cooldown = previous.status === 'unsupported' ? UNSUPPORTED_RECHECK_MS
+          : previous.status === 'error' ? ERROR_RETRY_MS : 0;
+        if (!recheckUnavailable && cooldown && now() - previous.checkedAt < cooldown) {
+          result.deferred.push(projectId);
+          continue;
+        }
+        candidates.push(projectId);
+      }
+
+      let installedDependenciesPossible = false;
+      for (const projectId of candidates) {
+        try {
+          // Another default might just have installed this one as a dependency.
+          if (installedDependenciesPossible) {
+            const existing = await findInstalled(version, projectId);
+            if (existing?.present) {
+              await retainInstalled(projectId, existing);
+              continue;
+            }
+            if (existing?.wasRegistered) {
+              blockedProjects.add(projectId);
+              await persist(projectId, 'removed');
+              result.removed.push(projectId);
+              continue;
+            }
           }
           const compatible = await resolveVersion(version, loader, projectId);
           if (!compatible) {
@@ -88,37 +146,33 @@ function createDefaultModManager({ readState, writeState, findInstalled, resolve
             continue;
           }
           report({ version, projectId, type: 'installing', text: `Installing optional default mod ${projectId} for Minecraft ${version}…` });
-          const blockedProjects = new Set(DEFAULT_MODRINTH_PROJECTS.filter((id) => state.projects[id]?.status === 'removed'));
-          await installVersion(version, compatible, { blockedProjects });
+          installedDependenciesPossible = true;
+          const installed = await installVersion(version, compatible, { blockedProjects });
           await markPreinstalled(version, projectId);
-          await persist(projectId, 'installed');
+          await persist(projectId, 'installed', installed?.filename ? { filename: installed.filename } : {});
           result.installed.push(projectId);
         } catch (error) {
-          // Network failures do not block Minecraft. Retry at the next eligible launch.
-          const detail = String(error?.message || error);
-          await persist(projectId, 'error', detail);
-          result.failed.push({ projectId, error: detail });
-          report({ version, projectId, type: 'error', text: `Optional default mod ${projectId}: ${detail}` });
+          await persist(projectId, 'error', { detail: String(error?.message || error) });
+          reportFailure(projectId, error);
         }
       }
       report({ version, type: 'complete', text: `Default mods checked for ${version}: ${result.installed.length} installed, ${result.unsupported.length} unavailable, ${result.failed.length} retry later.` });
       return result;
-    })();
-    inFlight.set(version, task);
-    try { return await task; } finally { if (inFlight.get(version) === task) inFlight.delete(version); }
+    });
   }
 
   async function markRemoved(gameVersion, projectId) {
     const version = String(gameVersion);
     const id = String(projectId || '');
     if (!PROJECT_SET.has(id)) return false;
-    // A removal must not race with an in-flight preinstall and get overwritten.
-    const pending = inFlight.get(version);
-    if (pending) await pending.catch(() => {});
-    const state = stateObject(await readState(version));
-    state.projects[id] = { status: 'removed', checkedAt: now() };
-    await writeState(version, state);
-    return true;
+    return enqueue(version, 'remove', async () => {
+      const state = stateObject(await readState(version));
+      await writeState(version, {
+        ...state,
+        projects: { ...state.projects, [id]: { status: 'removed', checkedAt: now() } }
+      });
+      return true;
+    });
   }
 
   return { ensureVersion, markRemoved, projectIds: DEFAULT_MODRINTH_PROJECTS };

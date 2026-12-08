@@ -235,8 +235,8 @@ function formatDownloads(value) {
 function supportedGameVersions() {
   const values = Array.isArray(clientInfo?.supportedVersions)
     ? clientInfo.supportedVersions.map((entry) => String(entry.gameVersion || '')).filter(Boolean)
-    : ['26.2', '26.3', '1.21.11', '1.8.9'];
-  return values.length ? values : ['26.2', '26.3', '1.21.11', '1.8.9'];
+    : [];
+  return values.length ? values : ['26.4', '26.2', '26.3', '1.21.11', '1.8.9'];
 }
 
 function normalizeGameVersion(value) {
