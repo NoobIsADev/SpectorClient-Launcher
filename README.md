@@ -1,3 +1,11 @@
+## v1.6.76
+
+Play and Content list Minecraft versions from oldest to newest. Fresh installs select 26.3. Existing installs keep their saved version.
+
+## v1.6.75
+
+Run `PUSH-AND-RELEASE.bat` from the extracted source folder to publish this version. The script uploads `main` and its release tag together, prints the uploaded commit, and follows the release workflow for that commit. A duplicate tag stops the upload before either remote ref changes.
+
 ## v1.6.74
 
 - Open a SpectorClient shortcut again to bring the launcher back when it is hidden or minimized, or when only the Logs window is open.
@@ -308,7 +316,7 @@ The original logo is downloaded by `scripts/fetch-brand.js` on first setup; the 
 
 ## Publish
 
-After previewing the app, run `PUSH-AND-RELEASE.bat` on Windows. It uses the version in `package.json` (`v1.6.59`) and will refuse to reuse an existing GitHub tag.
+After previewing the app, run `PUSH-AND-RELEASE.bat` on Windows. It reads the version from `package.json` and checks whether the matching GitHub tag is available.
 
 ## Rollback
 

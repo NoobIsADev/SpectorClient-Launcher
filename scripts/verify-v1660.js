@@ -68,7 +68,7 @@ let saved=[];
 const context=vm.createContext({
   settings:{selectedGameVersion:'26.2'},
   modsTargetVersion:null,
-  clientInfo:{defaultGameVersion:'26.2',supportedVersions:['26.3','26.2','1.21.11','1.8.9'].map(v=>({gameVersion:v,loader:v==='1.8.9'?'forge':'fabric'}))},
+  clientInfo:{defaultGameVersion:'26.3',supportedVersions:['26.4','26.2','26.3','1.21.11','1.8.9'].map(v=>({gameVersion:v,loader:v==='1.8.9'?'forge':'fabric'}))},
   $:id=>elements[id]||null,
   document:{createElement:()=>new Element()},
   window:{launcher:{saveSettings:async data=>{saved.push(data.selectedGameVersion);return data;}}},
@@ -82,9 +82,9 @@ vm.runInContext(js.slice(start,end),context);
 context.renderSelectedVersionUI();
 for(const kind of ['play','mods']) {
   const options=elements[kind==='play'?'playVersionMenu':'modsVersionMenu'].children;
-  assert.deepEqual(options.map(o=>o.dataset.dropdownVersion),['26.3','26.2','1.21.11','1.8.9']);
-  assert.equal(options.at(-1).children[1].textContent,'Forge');
-  assert.equal(options[0].children[1].textContent,'Fabric');
+  assert.deepEqual(options.map(o=>o.dataset.dropdownVersion),['1.8.9','1.21.11','26.2','26.3','26.4']);
+  assert.equal(options[0].children[1].textContent,'Forge');
+  assert.equal(options.at(-1).children[1].textContent,'Fabric');
   const trigger=elements[kind==='play'?'versionBtn':'changeModVersionBtn'];
   context.toggleVersionDropdown(kind);
   assert.equal(trigger.getAttribute('aria-expanded'),'true');

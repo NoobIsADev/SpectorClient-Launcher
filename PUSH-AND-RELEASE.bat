@@ -1,6 +1,5 @@
 @echo off
-setlocal
-cd /d "%~dp0"
+setlocal DisableDelayedExpansion
 echo.
 echo ==============================================
 echo   SpectorClient - Push + Release to GitHub
@@ -10,10 +9,10 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\push-and-r
 set "EXITCODE=%ERRORLEVEL%"
 echo.
 if not "%EXITCODE%"=="0" (
-  echo Push/release did not complete. See the error above.
+  echo The release script stopped. Check the last completed step above.
 ) else (
   echo Finished successfully.
 )
 echo.
-pause
+if /i not "%~1"=="--no-pause" pause
 exit /b %EXITCODE%

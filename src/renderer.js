@@ -236,13 +236,15 @@ function supportedGameVersions() {
   const values = Array.isArray(clientInfo?.supportedVersions)
     ? clientInfo.supportedVersions.map((entry) => String(entry.gameVersion || '')).filter(Boolean)
     : [];
-  return values.length ? values : ['26.4', '26.2', '26.3', '1.21.11', '1.8.9'];
+  return values.length
+    ? values.sort((a, b) => a.localeCompare(b, 'en', { numeric: true }))
+    : ['1.8.9', '1.21.11', '26.2', '26.3', '26.4'];
 }
 
 function normalizeGameVersion(value) {
   const candidate = String(value || '');
   const supported = supportedGameVersions();
-  return supported.includes(candidate) ? candidate : (clientInfo?.defaultGameVersion || '26.2');
+  return supported.includes(candidate) ? candidate : (clientInfo?.defaultGameVersion || '26.3');
 }
 
 function selectedGameVersion() {

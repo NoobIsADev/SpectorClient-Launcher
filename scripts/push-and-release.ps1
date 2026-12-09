@@ -2,6 +2,7 @@ $ErrorActionPreference = 'Stop'
 
 $RepoUrl = 'https://github.com/NoobIsADev/SpectorClient-Launcher.git'
 $RepoName = 'NoobIsADev/SpectorClient-Launcher'
+$ApiBase = 'https://api.github.com'
 $ProjectRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $PackagePath = Join-Path $ProjectRoot 'package.json'
 
@@ -40,6 +41,24 @@ function Assert-TagAvailable {
     }
 }
 
+function Read-ReleaseApi {
+    param([string]$Endpoint)
+
+    for ($attempt = 1; $attempt -le 3; $attempt++) {
+        try {
+            return Invoke-RestMethod -Uri "$ApiBase/repos/$RepoName/$Endpoint" -Headers $ApiHeaders -TimeoutSec 30 -ErrorAction Stop
+        } catch {
+            $detail = $_.Exception.Message
+            $response = $_.Exception.Response
+            $status = if ($null -ne $response) { [int]$response.StatusCode } else { 0 }
+            if ($status -in @(401, 403, 429) -or $attempt -eq 3) {
+                throw "The source and tag $Tag were pushed. GitHub's release status could not be read ($detail). Check https://github.com/$RepoName/actions/workflows/release.yml"
+            }
+            Start-Sleep -Seconds (2 * $attempt)
+        }
+    }
+}
+
 if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
     throw 'Git is not installed. Install Git for Windows from https://git-scm.com/download/win, then run this file again.'
 }
@@ -61,7 +80,7 @@ New-Item -ItemType Directory -Path $TempRoot | Out-Null
 
 try {
     Write-Host "[1/8] Cloning $RepoName..." -ForegroundColor Cyan
-    Run-Git @('clone', $RepoUrl, $Checkout)
+    Run-Git @('clone', '--branch', 'main', '--single-branch', $RepoUrl, $Checkout)
 
     # Preflight using the newly cloned repository. The extracted source ZIP
     # deliberately has no .git folder and no `origin` remote.
@@ -78,11 +97,12 @@ try {
         throw 'The temporary Git checkout lost its .git directory before the source copy.'
     }
 
-    $excludeDirs = @('.git', 'node_modules', 'dist', 'out', '.cache')
-    $xd = @()
-    foreach ($dir in $excludeDirs) { $xd += @('/XD', (Join-Path $ProjectRoot $dir)) }
-    $robocopyArgs = @($ProjectRoot, $Checkout, '/E', '/NFL', '/NDL', '/NJH', '/NJS', '/NP') + $xd
-    & robocopy @robocopyArgs | Out-Null
+    $robocopyArgs = @(
+        $ProjectRoot, $Checkout, '/E', '/XJ', '/R:2', '/W:1', '/NFL', '/NDL', '/NJH', '/NJS', '/NP',
+        '/XD', '.git', 'node_modules', 'dist', 'out', '.qa', '.cache',
+        '/XF', 'runtime-secrets.json'
+    )
+    & robocopy @robocopyArgs
     if ($LASTEXITCODE -gt 7) {
         throw "robocopy failed with exit code $LASTEXITCODE"
     }
@@ -111,44 +131,44 @@ try {
             throw "git diff --cached --quiet failed with exit code $LASTEXITCODE"
         }
 
-        Write-Host '[4/8] Pushing main...' -ForegroundColor Cyan
-        Run-Git @('push', 'origin', 'HEAD:main')
-
-        Write-Host "[5/8] Creating release tag $Tag..." -ForegroundColor Cyan
-        # Recheck immediately before tagging, in case another release was
-        # created while this source was being pushed.
-        Assert-TagAvailable -CheckoutPath $Checkout -ReleaseTag $Tag
-
+        Write-Host "[4/8] Creating release tag $Tag..." -ForegroundColor Cyan
         Run-Git @('tag', '-a', $Tag, '-m', "SpectorClient $Version")
-        Run-Git @('push', 'origin', $Tag)
+        $Commit = (Run-Git @('rev-parse', 'HEAD')).Trim()
+        Write-Host "[5/8] Pushing main and $Tag together..." -ForegroundColor Cyan
+        Run-Git @('push', '--atomic', 'origin', 'HEAD:refs/heads/main', "refs/tags/$Tag")
+        Write-Host "Uploaded main and $Tag at $Commit." -ForegroundColor Green
 
         Write-Host '[6/8] Waiting for the GitHub Actions release build...' -ForegroundColor Cyan
         $ApiHeaders = @{ 'User-Agent' = 'SpectorClient-Release-Script'; 'Cache-Control' = 'no-cache' }
+        $apiToken = $env:GH_TOKEN
+        if (!$apiToken) { $apiToken = $env:GITHUB_TOKEN }
+        if (!$apiToken -and (Get-Command gh -ErrorAction SilentlyContinue)) {
+            try { $apiToken = & gh auth token --hostname github.com 2>$null } catch { $apiToken = $null }
+            if ($LASTEXITCODE -ne 0) { $apiToken = $null }
+        }
+        if ($apiToken) { $ApiHeaders.Authorization = "Bearer $apiToken" }
         $Run = $null
         for ($i = 1; $i -le 30; $i++) {
-            try {
-                $runs = Invoke-RestMethod -Uri "https://api.github.com/repos/$RepoName/actions/runs?branch=$Tag&per_page=5" -Headers $ApiHeaders
-                $Run = @($runs.workflow_runs | Where-Object { $_.head_branch -eq $Tag }) | Select-Object -First 1
-                if ($Run) { break }
-            } catch {}
+            $runs = Read-ReleaseApi "actions/workflows/release.yml/runs?event=push&branch=$Tag&head_sha=$Commit&per_page=10"
+            $Run = $runs.workflow_runs | Where-Object { $_.head_branch -eq $Tag -and $_.head_sha -eq $Commit } | Select-Object -First 1
+            if ($Run) { break }
             Start-Sleep -Seconds 4
         }
         if (-not $Run) {
-            throw "GitHub Actions did not start for $Tag. Check https://github.com/$RepoName/actions"
+            throw "GitHub accepted main and $Tag. Its release workflow has not appeared yet. Check https://github.com/$RepoName/actions/workflows/release.yml"
         }
 
-        while ($true) {
-            $Run = Invoke-RestMethod -Uri "https://api.github.com/repos/$RepoName/actions/runs/$($Run.id)" -Headers $ApiHeaders
+        while ($Run.status -ne 'completed') {
             Write-Host "  Release workflow: $($Run.status)" -ForegroundColor DarkCyan
-            if ($Run.status -eq 'completed') { break }
-            Start-Sleep -Seconds 10
+            Start-Sleep -Seconds 20
+            $Run = Read-ReleaseApi "actions/runs/$($Run.id)"
         }
         if ($Run.conclusion -ne 'success') {
             throw "GitHub Actions failed for $Tag. Open $($Run.html_url) to see the failed step."
         }
 
         Write-Host '[7/8] Verifying published updater files...' -ForegroundColor Cyan
-        $Release = Invoke-RestMethod -Uri "https://api.github.com/repos/$RepoName/releases/tags/$Tag" -Headers $ApiHeaders
+        $Release = Read-ReleaseApi "releases/tags/$Tag"
         $ExpectedAssets = @(
             "SpectorClient-$Version-x64.exe",
             "SpectorClient-$Version-x64.exe.blockmap",

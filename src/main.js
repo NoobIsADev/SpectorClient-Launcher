@@ -26,7 +26,8 @@ const { minecraftVersion, isMinecraft263, getCustomLaunchArguments, normalizeCus
 const PRODUCT_NAME = 'SpectorClient';
 const WINDOWS_APP_ID = 'client.spector.launcher';
 const WINDOWS_TOAST_CLSID = '{7C0F70F8-9A1B-4A7E-8C1E-7D2AF30F6C91}';
-const DEFAULT_GAME_VERSION = '26.2';
+const DEFAULT_GAME_VERSION = '26.3';
+const LEGACY_INSTANCE_VERSION = '26.2';
 const CLIENT_PROFILES = Object.freeze({
   '26.4': { label: 'SpectorClient 26.4', modUrl: 'https://spectorclient.com/mod/download', javaMajor: 25, loader: 'fabric' },
   '26.2': { label: 'SpectorClient 26.2', modUrl: 'https://spectorclient.com/mod/download', javaMajor: 25, loader: 'fabric' },
@@ -154,7 +155,7 @@ const launcherDataPath = (...parts) => path.join(LAUNCHER_DATA, ...parts);
 
 function normalizeGameVersion(value) {
   // Resolve the real Minecraft version; saved profile display names such as
-  // "SpectorClient 26.3" must not silently fall back to the 26.2 instance.
+  // "SpectorClient 26.3" must not silently fall back to the default instance.
   const candidate = minecraftVersion(value);
   return Object.prototype.hasOwnProperty.call(CLIENT_PROFILES, candidate) ? candidate : DEFAULT_GAME_VERSION;
 }
@@ -188,7 +189,7 @@ function instancePath(value, ...parts) {
 
 function getModRegistryPath(value) {
   const gameVersion = normalizeGameVersion(value);
-  return gameVersion === DEFAULT_GAME_VERSION
+  return gameVersion === LEGACY_INSTANCE_VERSION
     ? launcherDataPath('mods-registry.json')
     : launcherDataPath(`mods-registry-${gameVersion}.json`);
 }
@@ -285,7 +286,7 @@ async function migrateLegacy26_2Instance() {
   await fsp.mkdir(LAUNCHER_DATA, { recursive: true });
   await fsp.mkdir(path.join(APPDATA_ROOT, 'instances'), { recursive: true });
 
-  const destinationRoot = path.join(APPDATA_ROOT, 'instances', DEFAULT_GAME_VERSION);
+  const destinationRoot = path.join(APPDATA_ROOT, 'instances', LEGACY_INSTANCE_VERSION);
   await fsp.mkdir(destinationRoot, { recursive: true });
 
   const entries = await fsp.readdir(APPDATA_ROOT, { withFileTypes: true }).catch(() => []);
@@ -293,7 +294,7 @@ async function migrateLegacy26_2Instance() {
   const moved = [];
 
   if (legacyEntries.length) {
-    log(`[Migration] Moving legacy ${DEFAULT_GAME_VERSION} instance into ${destinationRoot}…`, 'launcher');
+    log(`[Migration] Moving legacy ${LEGACY_INSTANCE_VERSION} instance into ${destinationRoot}…`, 'launcher');
   }
 
   for (const entry of legacyEntries) {
@@ -301,7 +302,7 @@ async function migrateLegacy26_2Instance() {
     const destination = path.join(destinationRoot, entry.name);
     await moveLegacyEntry(source, destination);
     moved.push(entry.name);
-    log(`[Migration] Moved ${entry.name} -> instances/${DEFAULT_GAME_VERSION}/${entry.name}`, 'launcher');
+    log(`[Migration] Moved ${entry.name} -> instances/${LEGACY_INSTANCE_VERSION}/${entry.name}`, 'launcher');
   }
 
   await fsp.writeFile(LEGACY_26_2_MIGRATION_MARKER, JSON.stringify({
@@ -312,7 +313,7 @@ async function migrateLegacy26_2Instance() {
   }, null, 2), 'utf8');
 
   if (moved.length) {
-    log(`[Migration] Legacy ${DEFAULT_GAME_VERSION} migration complete. Old root instance files were removed after moving.`, 'launcher');
+    log(`[Migration] Legacy ${LEGACY_INSTANCE_VERSION} migration complete. Old root instance files were removed after moving.`, 'launcher');
   }
   return { migrated: moved.length > 0, moved };
 }
@@ -4445,8 +4446,7 @@ app.whenReady().then(async () => {
   reopenLauncher();
   setupAutoUpdater();
 
-  // Warm up Java 25 for the default 26.2 client. SpectorClient 26.3 also
-  // uses Java 25; Java 21 is installed automatically for SpectorClient 1.21.11.
+  // Warm up Java 25 for the 26.x Fabric clients.
   setTimeout(() => {
     ensureManagedJava(25).catch((error) => log(`Automatic Java 25 installation failed: ${error.message}`, 'debug'));
   }, 450);
