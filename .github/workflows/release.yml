@@ -327,7 +327,8 @@ jobs:
           set -euo pipefail
           tag="${GITHUB_REF_NAME}"
 
-          if gh release view "$tag" >/dev/null 2>&1; then
+          if draft="$(gh release view "$tag" --json isDraft --jq .isDraft 2>/dev/null)"; then
+            if [ "$draft" != true ]; then echo "Release $tag is already published."; exit 1; fi
             gh release delete "$tag" --yes
           fi
 
@@ -344,7 +345,11 @@ jobs:
         run: |
           set -euo pipefail
           version="$(node -p "require('./package.json').version")"
-          gh release create "${GITHUB_REF_NAME}" --draft --title "SpectorClient ${version}" --target "${GITHUB_SHA}" --generate-notes
+          notes="${RUNNER_TEMP}/spector-release-notes.md"
+          if ! gh api -X POST "repos/${GITHUB_REPOSITORY}/releases/generate-notes" -f tag_name="${GITHUB_REF_NAME}" -f target_commitish="${GITHUB_SHA}" --jq .body > "$notes" || [ ! -s "$notes" ]; then
+            echo "SpectorClient ${version} for Windows, Linux, and macOS." > "$notes"
+          fi
+          gh release create "${GITHUB_REF_NAME}" --draft --verify-tag --title "SpectorClient ${version}" --target "${GITHUB_SHA}" --notes-file "$notes"
 
       - name: Upload all Windows, Linux and macOS release files
         shell: bash

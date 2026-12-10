@@ -1,3 +1,7 @@
+## v1.6.79
+
+The release workflow generates notes before creating its draft and protects published releases when a job is retried.
+
 ## v1.6.78
 
 Game storage moves the launcher profile and game files together. The launcher restarts to close its databases, verifies the copy, then removes matching originals. Account credentials, the account list and the storage locator stay in the original account folder. Existing v1.6.77 custom folders upgrade on startup.
