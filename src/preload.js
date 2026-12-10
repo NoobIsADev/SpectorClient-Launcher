@@ -51,6 +51,7 @@ contextBridge.exposeInMainWorld('launcher', {
   chooseJava: (major = 25) => ipcRenderer.invoke('dialog:choose-java', major),
   installJava: (major = 25) => ipcRenderer.invoke('java:install', major),
   repairJava: (major = 25) => ipcRenderer.invoke('java:repair', major),
+  changeGameFolder: () => ipcRenderer.invoke('folder:change-game'),
   openClientFolder: () => ipcRenderer.invoke('folder:open-client'),
   openModsFolder: (gameVersion) => ipcRenderer.invoke('folder:open-mods', gameVersion),
   openContentFolder: (gameVersion, contentType) => ipcRenderer.invoke('folder:open-content', gameVersion, contentType),

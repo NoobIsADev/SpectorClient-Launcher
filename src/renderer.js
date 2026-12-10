@@ -2009,6 +2009,19 @@ $('installJava21Btn').addEventListener('click', () => runJavaAction(21, 'install
 $('repairJava21Btn').addEventListener('click', () => runJavaAction(21, 'repair', $('repairJava21Btn')));
 $('installJava8Btn').addEventListener('click', () => runJavaAction(8, 'install', $('installJava8Btn')));
 $('repairJava8Btn').addEventListener('click', () => runJavaAction(8, 'repair', $('repairJava8Btn')));
+$('changeGameFolderBtn').addEventListener('click', async (event) => {
+  const button = event.currentTarget;
+  const status = $('storageStatus');
+  const previous = status.textContent;
+  button.disabled = true;
+  try {
+    status.textContent = 'Choose where to move your files…';
+    const moving = await window.launcher.changeGameFolder();
+    status.textContent = moving ? 'Restarting to move your files…' : previous;
+  } catch (error) {
+    status.textContent = error.message;
+  } finally { button.disabled = false; }
+});
 $('openClientFolderBtn').addEventListener('click', () => window.launcher.openClientFolder());
 $('openFolderRailBtn').addEventListener('click', () => window.launcher.openClientFolder());
 $('clearLogsBtn').addEventListener('click', async () => { await window.launcher.clearLogs(); });

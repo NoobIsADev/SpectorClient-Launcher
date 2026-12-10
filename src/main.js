@@ -6,6 +6,9 @@ protocol.registerSchemesAsPrivileged([{ scheme: 'spector-background', privileges
 const { normalizeAppearance } = require('./appearance');
 const { configureWindowBranding } = require('./window-branding');
 const { validateUpdateConfig } = require('./update-config');
+const { newDestination, checkStorage, pendingFile } = require('./game-storage');
+const { configureStorage, finishStorageMove } = require('./storage-startup');
+const { readSettings, storeSettings, writeJson } = require('./storage-profile');
 const fs = require('fs');
 const fsp = require('fs/promises');
 const crypto = require('crypto');
@@ -70,14 +73,41 @@ const SATELLITE_REQUEST_TIMEOUT_MS = 15000;
 const SATELLITE_PRESENCE_MODES = new Set(['online', 'dnd', 'idle', 'invisible']);
 
 // Keep this client completely separate from the normal .minecraft folder.
-const APPDATA_ROOT = process.env.APPDATA
+const DEFAULT_GAME_ROOT = process.env.APPDATA
   ? path.join(process.env.APPDATA, 'spectorclient')
   : path.join(app.getPath('appData'), 'spectorclient');
-const LAUNCHER_DATA = path.join(APPDATA_ROOT, 'launcher-data');
-app.setPath('userData', LAUNCHER_DATA);
-// Every entry point must lock the same profile, including shortcuts and restarts.
+const ACCOUNT_DATA = path.join(DEFAULT_GAME_ROOT, 'launcher-data');
+app.setPath('userData', ACCOUNT_DATA);
 const hasSingleInstanceLock = app.requestSingleInstanceLock();
 if (!hasSingleInstanceLock) app.quit();
+const storageBoot = hasSingleInstanceLock ? configureStorage(app, ACCOUNT_DATA, DEFAULT_GAME_ROOT) :
+  {root: DEFAULT_GAME_ROOT, data: ACCOUNT_DATA};
+const APPDATA_ROOT = storageBoot.root;
+const LAUNCHER_DATA = storageBoot.data;
+const storageLocation = storageBoot.location;
+// Keep the updater's platform-specific downloader and HTTP executor. Only its
+// cache base changes when the user has selected external storage.
+const oldUpdateCache = app.isPackaged ? path.join(autoUpdater.app.baseCachePath, 'spectorclient-launcher-updater') : null;
+if (storageLocation?.layoutVersion === 2 && !storageBoot.maintenance) {
+  Object.defineProperty(autoUpdater.app, 'baseCachePath', { value: path.join(LAUNCHER_DATA, 'updates') });
+}
+let storageMove = false;
+let activeStorageTasks = 0;
+process.env.SPECTORCLIENT_GAME_DIR = APPDATA_ROOT;
+process.env.SPECTORCLIENT_LAUNCHER_DATA = ACCOUNT_DATA;
+
+async function useGameFiles(task) {
+  if (storageMove) throw new Error('The launcher is restarting to move your files.');
+  activeStorageTasks++;
+  try {
+    await checkStorage(storageLocation);
+    return await task();
+  } finally { activeStorageTasks--; }
+}
+
+function handleGameFiles(channel, handler) {
+  ipcMain.handle(channel, (...args) => useGameFiles(() => handler(...args)));
+}
 const JAVA_RUNTIME_DOWNLOAD_DIR = path.join(LAUNCHER_DATA, 'downloads');
 
 let mainWindow;
@@ -349,7 +379,7 @@ async function linkResolvesTo(linkPath, targetPath) {
 async function moveToSharedMigrationBackup(source, sourceLabel, entryName, relativePath = '') {
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
   const base = path.join(
-    LAUNCHER_DATA,
+    path.dirname(LAUNCHER_DATA) === APPDATA_ROOT ? LAUNCHER_DATA : APPDATA_ROOT,
     'shared-data-migration-backups',
     stamp,
     String(sourceLabel || 'unknown'),
@@ -563,7 +593,10 @@ async function ensureSharedInstanceData() {
 }
 
 async function ensureDirs() {
-  if (dirsInitialized) return;
+  if (dirsInitialized) {
+    await checkStorage(storageLocation);
+    return;
+  }
   if (!ensureDirsPromise) {
     ensureDirsPromise = (async () => {
       // Create only launcher-global directories first. The legacy 26.2 migration
@@ -571,7 +604,7 @@ async function ensureDirs() {
       await Promise.all([
         fsp.mkdir(APPDATA_ROOT, { recursive: true }),
         fsp.mkdir(LAUNCHER_DATA, { recursive: true }),
-        fsp.mkdir(launcherDataPath('accounts'), { recursive: true }),
+        fsp.mkdir(path.join(ACCOUNT_DATA, 'accounts'), { recursive: true }),
         fsp.mkdir(path.join(APPDATA_ROOT, 'instances'), { recursive: true }),
         fsp.mkdir(path.join(APPDATA_ROOT, 'runtime'), { recursive: true }),
         fsp.mkdir(JAVA_RUNTIME_DOWNLOAD_DIR, { recursive: true })
@@ -1053,7 +1086,7 @@ async function repairManagedJava(major) {
 async function loadSettings() {
   await ensureDirs();
   try {
-    const parsed = JSON.parse(await fsp.readFile(launcherDataPath('settings.json'), 'utf8'));
+    const parsed = await readSettings(ACCOUNT_DATA, LAUNCHER_DATA);
     // v1.6.16: the old single javaPath override belonged to the original 26.2
     // client. Preserve it as the Java 25 override while Java 21 gets its own field.
     if (!parsed.java25Path && parsed.javaPath) parsed.java25Path = parsed.javaPath;
@@ -1067,7 +1100,8 @@ async function loadSettings() {
       hoverSounds: parsed.hoverSoundDefaultVersion === 1 ? parsed.hoverSounds !== false : true,
       accounts: Array.isArray(parsed.accounts) ? parsed.accounts : []
     };
-  } catch {
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
     return defaultSettings();
   }
 }
@@ -1084,7 +1118,7 @@ async function saveSettings(settings) {
   delete safe.versionType;
   delete safe.javaPath; // legacy pre-v1.6.16 single Java override
   delete safe.backgroundTransparency; // v1.4.2+: launcher is always fully opaque.
-  await fsp.writeFile(launcherDataPath('settings.json'), JSON.stringify(safe, null, 2));
+  await storeSettings(ACCOUNT_DATA, LAUNCHER_DATA, safe);
   return safe;
 }
 
@@ -1220,6 +1254,7 @@ function createWindow() {
   mainWindow.on('close', (event) => {
     // Keep the renderer/IPC launch request alive until Java has started or the
     // preparation has failed. Closing either window must never abort launch.
+    if (storageMove) return;
     if (gameLaunchInProgress && !updateInstallStarting) {
       event.preventDefault();
       mainWindow.hide();
@@ -1615,7 +1650,7 @@ async function ensurePendingUpdateIsLatest() {
 }
 
 async function installDownloadedUpdateWhenSafe(reason = 'update downloaded') {
-  if (!updateInstallPending || updateInstallStarting || !app.isPackaged) return false;
+  if (storageMove || !updateInstallPending || updateInstallStarting || !app.isPackaged) return false;
 
   const version = downloadedUpdateInfo?.version || 'new version';
   if (isMinecraftRunning() || gameLaunchInProgress) {
@@ -1640,7 +1675,7 @@ async function installDownloadedUpdateWhenSafe(reason = 'update downloaded') {
   // update-downloaded can fire while the freshness check is awaiting the newer
   // download. Multiple callers may therefore resume together; only the first
   // one is allowed to hand off to the platform updater.
-  if (updateInstallStarting || !updateInstallPending) return false;
+  if (storageMove || updateInstallStarting || !updateInstallPending) return false;
 
   // The freshness check can take long enough for Minecraft to start again.
   if (isMinecraftRunning() || gameLaunchInProgress || updateDownloadInProgress) {
@@ -2669,7 +2704,7 @@ async function moveInstalledSpectorModsToBackup(gameVersion) {
   // but the user can restore it from launcher-data/mod-backups later.
   const selectedVersion = normalizeGameVersion(gameVersion);
   const modsDir = getModsDir(selectedVersion);
-  const backupDir = launcherDataPath('mod-backups', selectedVersion);
+  const backupDir = path.join(path.dirname(LAUNCHER_DATA) === APPDATA_ROOT ? LAUNCHER_DATA : APPDATA_ROOT, 'mod-backups', selectedVersion);
   const moved = [];
   await fsp.mkdir(backupDir, { recursive: true });
   try {
@@ -3575,7 +3610,7 @@ function buildMicrosoftDirectVerificationUrl(code) {
 }
 
 function authFlowFor(accountId, forceRefresh = false) {
-  const cacheDir = launcherDataPath('accounts', accountId);
+  const cacheDir = path.join(ACCOUNT_DATA, 'accounts', accountId);
   fs.mkdirSync(cacheDir, { recursive: true });
 
   return new Authflow(
@@ -3949,7 +3984,7 @@ ipcMain.handle('client:info', async () => ({
     8: managedJavaPath(8)
   }
 }));
-ipcMain.handle('client:prepare', async (_event, gameVersion) => prepareClient(gameVersion));
+handleGameFiles('client:prepare', async (_event, gameVersion) => prepareClient(gameVersion));
 ipcMain.handle('game:get-status', async () => ({
   running: Boolean(activeGameProcess && activeGameProcess.exitCode == null),
   pid: activeGameProcess?.pid || null,
@@ -3988,7 +4023,7 @@ ipcMain.handle('dialog:choose-java', async (_event, major = 25) => {
   return selected;
 });
 
-ipcMain.handle('java:install', async (_event, major = 25) => {
+handleGameFiles('java:install', async (_event, major = 25) => {
   const expectedMajor = [8, 21, 25].includes(Number(major)) ? Number(major) : 25;
   const javaExecutable = await ensureManagedJava(expectedMajor);
   const inspection = await inspectJava(javaExecutable, expectedMajor);
@@ -3996,7 +4031,32 @@ ipcMain.handle('java:install', async (_event, major = 25) => {
   return { ok: true, major: expectedMajor, javaExecutable };
 });
 
-ipcMain.handle('java:repair', async (_event, major = 25) => repairManagedJava(major));
+handleGameFiles('java:repair', async (_event, major = 25) => repairManagedJava(major));
+
+ipcMain.handle('folder:change-game', async () => {
+  const choice = await dialog.showOpenDialog(mainWindow, {
+    title: 'Choose where to create the SpectorClient folder',
+    buttonLabel: 'Restart and move here', properties: ['openDirectory', 'createDirectory']
+  });
+  if (choice.canceled || !choice.filePaths.length) return false;
+  const parent = choice.filePaths[0];
+  await newDestination(APPDATA_ROOT, parent, ACCOUNT_DATA);
+  if (storageMove || activeStorageTasks || isMinecraftRunning() || gameLaunchInProgress ||
+      updateInstallStarting || updateInstallPending || updateDownloadInProgress) {
+    throw new Error('Close Minecraft and let any active installs or updates finish first.');
+  }
+  storageMove = true;
+  try {
+    await backgroundWriteQueue;
+    await writeJson(path.join(ACCOUNT_DATA, pendingFile), { parent, id: crypto.randomUUID() });
+    app.relaunch();
+    app.quit();
+    return true;
+  } catch (error) {
+    storageMove = false;
+    throw error;
+  }
+});
 
 ipcMain.handle('folder:open-client', async () => {
   await ensureDirs();
@@ -4004,13 +4064,13 @@ ipcMain.handle('folder:open-client', async () => {
   return true;
 });
 
-ipcMain.handle('folder:open-mods', async (_event, gameVersion) => {
+handleGameFiles('folder:open-mods', async (_event, gameVersion) => {
   const selectedVersion = normalizeGameVersion(gameVersion);
   await ensureDirs();
   await shell.openPath(getModsDir(selectedVersion));
   return true;
 });
-ipcMain.handle('folder:open-content', async (_event, gameVersion, contentType) => {
+handleGameFiles('folder:open-content', async (_event, gameVersion, contentType) => {
   const selectedVersion = normalizeGameVersion(gameVersion);
   const type = normalizeContentType(contentType);
   await ensureDirs();
@@ -4020,7 +4080,7 @@ ipcMain.handle('folder:open-content', async (_event, gameVersion, contentType) =
   return true;
 });
 
-ipcMain.handle('content:list', async (_event, gameVersion, contentType) => {
+handleGameFiles('content:list', async (_event, gameVersion, contentType) => {
   const selectedVersion = normalizeGameVersion(gameVersion);
   const type = normalizeContentType(contentType);
   if (type === 'mods' && isFabricClient(selectedVersion)) await ensureFabricApi(selectedVersion, { silent: true }).catch((error) => log(`Fabric API ${selectedVersion} content-list update check failed: ${error.message}`, 'debug'));
@@ -4028,22 +4088,22 @@ ipcMain.handle('content:list', async (_event, gameVersion, contentType) => {
     .catch((error) => log(`[Default mods] Content initialization failed: ${error.message}`, 'warn'));
   return listInstalledContent(selectedVersion, type);
 });
-ipcMain.handle('content:search', async (_event, gameVersion, contentType, provider, query, page) => searchContent(gameVersion, contentType, provider, query, page));
-ipcMain.handle('content:statuses', async (_event, gameVersion, contentType, provider, projectIds) => getContentStatuses(gameVersion, contentType, provider, projectIds));
-ipcMain.handle('content:install', async (_event, gameVersion, contentType, provider, projectId) => shareOperation(activeContentInstalls, [gameVersion,contentType,provider,projectId].join(':'), () => installContent(gameVersion, contentType, provider, projectId)));
-ipcMain.handle('content:remove', async (_event, gameVersion, contentType, filename) => removeInstalledContent(gameVersion, contentType, filename));
+handleGameFiles('content:search', async (_event, gameVersion, contentType, provider, query, page) => searchContent(gameVersion, contentType, provider, query, page));
+handleGameFiles('content:statuses', async (_event, gameVersion, contentType, provider, projectIds) => getContentStatuses(gameVersion, contentType, provider, projectIds));
+handleGameFiles('content:install', async (_event, gameVersion, contentType, provider, projectId) => shareOperation(activeContentInstalls, [gameVersion,contentType,provider,projectId].join(':'), () => installContent(gameVersion, contentType, provider, projectId)));
+handleGameFiles('content:remove', async (_event, gameVersion, contentType, filename) => removeInstalledContent(gameVersion, contentType, filename));
 
 // Backward-compatible Modrinth mod IPC names used by older renderer builds.
-ipcMain.handle('mods:list', async (_event, gameVersion) => {
+handleGameFiles('mods:list', async (_event, gameVersion) => {
   const selectedVersion = normalizeGameVersion(gameVersion);
   await defaultModManager.ensureVersion(selectedVersion, modLoaderFor(selectedVersion))
     .catch((error) => log(`[Default mods] ${error.message}`, 'warn'));
   return listInstalledContent(selectedVersion, 'mods');
 });
-ipcMain.handle('mods:search', async (_event, gameVersion, query, page) => searchModrinthContent(gameVersion, 'mods', query, page));
-ipcMain.handle('mods:statuses', async (_event, gameVersion, projectIds) => getContentStatuses(gameVersion, 'mods', 'modrinth', projectIds));
-ipcMain.handle('mods:install', async (_event, gameVersion, projectId) => shareOperation(activeContentInstalls, [gameVersion,'mods','modrinth',projectId].join(':'), () => installModrinthProject(gameVersion, projectId)));
-ipcMain.handle('mods:remove', async (_event, gameVersion, filename) => removeInstalledMod(gameVersion, filename));
+handleGameFiles('mods:search', async (_event, gameVersion, query, page) => searchModrinthContent(gameVersion, 'mods', query, page));
+handleGameFiles('mods:statuses', async (_event, gameVersion, projectIds) => getContentStatuses(gameVersion, 'mods', 'modrinth', projectIds));
+handleGameFiles('mods:install', async (_event, gameVersion, projectId) => shareOperation(activeContentInstalls, [gameVersion,'mods','modrinth',projectId].join(':'), () => installModrinthProject(gameVersion, projectId)));
+handleGameFiles('mods:remove', async (_event, gameVersion, filename) => removeInstalledMod(gameVersion, filename));
 
 
 ipcMain.handle('social:get-state', async () => satelliteSnapshot());
@@ -4152,7 +4212,7 @@ ipcMain.handle('account:add', async () => {
     send('auth-state', { state: 'complete', account });
     return account;
   } catch (error) {
-    await fsp.rm(launcherDataPath('accounts', accountId), { recursive: true, force: true }).catch(() => {});
+    await fsp.rm(path.join(ACCOUNT_DATA, 'accounts', accountId), { recursive: true, force: true }).catch(() => {});
     send('auth-state', { state: 'error', message: error.message });
     throw error;
   }
@@ -4172,7 +4232,7 @@ ipcMain.handle('account:remove', async (_event, accountId) => {
   settings.accounts = settings.accounts.filter((a) => a.id !== accountId);
   if (settings.selectedAccountId === accountId) settings.selectedAccountId = settings.accounts[0]?.id || null;
   await saveSettings(settings);
-  await fsp.rm(launcherDataPath('accounts', accountId), { recursive: true, force: true }).catch(() => {});
+  await fsp.rm(path.join(ACCOUNT_DATA, 'accounts', accountId), { recursive: true, force: true }).catch(() => {});
   setTimeout(() => connectSatelliteForSelectedAccount({ force: true }).catch((error) => log(`[Satellite] Account removal reconnect failed: ${error.message}`, 'debug')), 100).unref?.();
   return { ...settings, gameDirectory: APPDATA_ROOT };
 });
@@ -4214,6 +4274,7 @@ ipcMain.handle('game:stop', async () => {
 });
 
 ipcMain.handle('game:launch', async (_event, launchInput = {}) => {
+  if (storageMove) throw new Error('Wait for the game folder copy to finish before launching Minecraft.');
   if (activeGameProcess || gameLaunchInProgress) throw new Error('SpectorClient is already running or launching.');
   if (updateInstallPending && !updateInstallStarting) {
     installDownloadedUpdateWhenSafe('Play was pressed while an update was ready');
@@ -4439,6 +4500,10 @@ app.whenReady().then(async () => {
   if (process.platform === 'darwin' && app.dock && fs.existsSync(BRAND_IMAGE_PATH)) {
     try { app.dock.setIcon(nativeImage.createFromPath(BRAND_IMAGE_PATH)); } catch {}
   }
+  if (storageBoot.maintenance) {
+    await finishStorageMove({ app, BrowserWindow, dialog }, ACCOUNT_DATA, DEFAULT_GAME_ROOT, oldUpdateCache);
+    return;
+  }
   saveBackgroundImage = createBackgroundStore(LAUNCHER_DATA, { protocol, net });
   configureNotificationPermissions();
   await ensureDirs();
@@ -4448,7 +4513,7 @@ app.whenReady().then(async () => {
 
   // Warm up Java 25 for the 26.x Fabric clients.
   setTimeout(() => {
-    ensureManagedJava(25).catch((error) => log(`Automatic Java 25 installation failed: ${error.message}`, 'debug'));
+    useGameFiles(() => ensureManagedJava(25)).catch((error) => log(`Automatic Java 25 installation failed: ${error.message}`, 'debug'));
   }, 450);
 
   // Fabric API is required only for the Fabric editions. Forge 1.8.9 must
@@ -4457,7 +4522,7 @@ app.whenReady().then(async () => {
     const startupSettings = await loadSettings();
     const gameVersion = normalizeGameVersion(startupSettings.selectedGameVersion);
     if (isFabricClient(gameVersion)) {
-      ensureFabricApi(gameVersion, { silent: true }).catch((error) => log(`Fabric API ${gameVersion} startup update check failed: ${error.message}`, 'debug'));
+      useGameFiles(() => ensureFabricApi(gameVersion, { silent: true })).catch((error) => log(`Fabric API ${gameVersion} startup update check failed: ${error.message}`, 'debug'));
     }
   }, 1200);
 
@@ -4465,7 +4530,7 @@ app.whenReady().then(async () => {
   // used Minecraft editions. Compatible builds only; explicit Remove opt-outs
   // remain respected. Never wait for network traffic before showing the UI.
   setTimeout(() => {
-    void reconcileDefaultModsAfterStartup().catch((error) => log(`[Default mods] Startup scan failed: ${error.message}`, 'warn'));
+    void useGameFiles(reconcileDefaultModsAfterStartup).catch((error) => log(`[Default mods] Startup scan failed: ${error.message}`, 'warn'));
   }, 3200).unref?.();
 
   // Connect the social rail after the main launcher is visible. Authentication

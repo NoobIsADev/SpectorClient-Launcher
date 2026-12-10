@@ -103,7 +103,7 @@ async function play(platform, version, { saved = false, extraJvm = [], extraGame
     sendSatellitePresence: async () => {}, showNativeNotification: () => {},
     installDownloadedUpdateWhenSafe: () => {},
     mainWindow: { isDestroyed: () => false, isVisible: () => true, show: () => {}, hide: () => {} },
-    gameLaunchInProgress: false, activeGameProcess: null, activeGameVersion: null, activeGameServerAddress: null,
+    storageMove: null, gameLaunchInProgress: false, activeGameProcess: null, activeGameVersion: null, activeGameServerAddress: null,
     updateInstallPending: false, updateInstallStarting: false,
     backgroundForUpdate: false, updateDownloadInProgress: false,
     log: m => logs.push(m), setTimeout

@@ -1,3 +1,11 @@
+## v1.6.78
+
+Game storage moves the launcher profile and game files together. The launcher restarts to close its databases, verifies the copy, then removes matching originals. Account credentials, the account list and the storage locator stay in the original account folder. Existing v1.6.77 custom folders upgrade on startup.
+
+## v1.6.77
+
+In Settings, use Game storage → Change folder to copy game data into a new SpectorClient folder on the drive you choose. Shared saves, per-version mods and managed runtimes move together. The previous files remain as a backup. Accounts stay in the standard launcher profile used by the in-game switcher. Minecraft receives the active game root in `SPECTORCLIENT_GAME_DIR` and the account profile path in `SPECTORCLIENT_LAUNCHER_DATA`.
+
 ## v1.6.76
 
 Play and Content list Minecraft versions from oldest to newest. Fresh installs select 26.3. Existing installs keep their saved version.

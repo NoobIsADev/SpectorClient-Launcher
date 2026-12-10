@@ -162,7 +162,7 @@ async function runPlay(version, { conf = {}, extraJvm = [], extraGame = [], drop
     bindLauncherEvents: () => {}, send: (type, payload) => messages.push({ type, ...payload }),
     sendSatellitePresence: async () => {}, showNativeNotification: () => {},
     installDownloadedUpdateWhenSafe: () => {},
-    gameLaunchInProgress: false, activeGameProcess: null, activeGameVersion: null, activeGameServerAddress: null,
+    storageMove: null, gameLaunchInProgress: false, activeGameProcess: null, activeGameVersion: null, activeGameServerAddress: null,
     updateInstallPending: false, updateInstallStarting: false, backgroundForUpdate: false, updateDownloadInProgress: false,
     setTimeout, log: value => logLines.push(value)
   };

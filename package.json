@@ -1,6 +1,6 @@
 {
   "name": "spectorclient-launcher",
-  "version": "1.6.76",
+  "version": "1.6.78",
   "description": "SpectorClient Electron launcher for Windows, Linux, and macOS with selectable Minecraft clients, Content management via Modrinth and CurseForge, shared client settings, managed Java runtimes, Satellite friends/messaging, native notifications, and automatic updates where supported.",
   "main": "src/main.js",
   "author": "SpectorClient",
@@ -36,6 +36,7 @@
     "verify:backgrounds": "node scripts/verify-backgrounds.cjs",
     "verify:memory": "node scripts/verify-memory.cjs",
     "verify:downloads": "node scripts/verify-v1673.js",
+    "verify:storage": "node scripts/verify-storage.cjs",
     "verify:reopen": "node scripts/verify-v1674-reopen.cjs"
   },
   "dependencies": {

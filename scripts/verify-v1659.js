@@ -240,7 +240,7 @@ async function exerciseActualPlayHandler() {
     mainWindow: { isDestroyed: () => false, isVisible: () => true, show:()=>{}, hide:()=>{} },
     updateInstallPending: false, updateInstallStarting: false,
     backgroundForUpdate: false, updateDownloadInProgress: false,
-    gameLaunchInProgress: false, activeGameProcess: null, activeGameVersion: null, activeGameServerAddress: null,
+    storageMove: null, gameLaunchInProgress: false, activeGameProcess: null, activeGameVersion: null, activeGameServerAddress: null,
     log: () => {}, setTimeout
   });
   vm.runInContext(snippet("ipcMain.handle('game:launch'", "\nipcMain.handle('notifications:permission-help'"), ctx);

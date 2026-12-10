@@ -143,7 +143,7 @@ async function simulatePlay({ gameVersion, input = {}, profile = null, extraGene
     bindLauncherEvents: () => {}, send: (type, obj) => emitted.push({ type, ...obj }),
     sendSatellitePresence: async () => {}, showNativeNotification: () => {},
     installDownloadedUpdateWhenSafe: () => {}, isMinecraftRunning: () => false,
-    gameLaunchInProgress: false, activeGameProcess: null, activeGameVersion: null, activeGameServerAddress: null,
+    storageMove: null, gameLaunchInProgress: false, activeGameProcess: null, activeGameVersion: null, activeGameServerAddress: null,
     updateInstallPending: false, updateInstallStarting: false,
     backgroundForUpdate: false, updateDownloadInProgress: false,
     setTimeout

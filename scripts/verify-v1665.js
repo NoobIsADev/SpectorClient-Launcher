@@ -23,7 +23,7 @@ assert(!/data-view="mods" title="Mods"/.test(html));
 assert(/data-content-type-shortcut="mods"/.test(html), 'Internal Mods category must remain available');
 assert(/const \{ findDefaultModStartupVersions \} = require\('\.\/default-mod-startup'\)/.test(main));
 assert(/async function reconcileDefaultModsAfterStartup\(\)/.test(main));
-assert(/reconcileDefaultModsAfterStartup\(\)\.catch/.test(main));
+assert(main.includes('useGameFiles(reconcileDefaultModsAfterStartup).catch'));
 assert(/defaultModManager\.ensureVersion\(version, modLoaderFor\(version\), \{ recheckUnavailable \}\)/.test(main));
 assert(/defaultModManager\.ensureVersion\(selectedVersion, modLoaderFor\(selectedVersion\)\)/.test(main), 'Play and Content paths still scan');
 assert(/defaultModManager\.markRemoved\(selectedVersion, String\(removedEntry\.projectId\)\)/.test(main));
