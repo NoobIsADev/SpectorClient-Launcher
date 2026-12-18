@@ -238,7 +238,7 @@ function supportedGameVersions() {
     : [];
   return values.length
     ? values.sort((a, b) => a.localeCompare(b, 'en', { numeric: true }))
-    : ['1.8.9', '1.21.11', '26.2', '26.3', '26.4'];
+    : ['1.8.9', '1.21.11', '26.2', '26.3', '26.4', '26.4.1'];
 }
 
 function normalizeGameVersion(value) {

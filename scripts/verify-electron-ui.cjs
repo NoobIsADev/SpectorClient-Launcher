@@ -52,9 +52,9 @@ const path = require('node:path');
     // Exercise the existing version dropdown with every supported edition.
     await page.locator('[data-view="home"]').click();
     await page.locator('#versionBtn').click();
-    assert.equal(await page.locator('#playVersionMenu .version-dropdown-option').count(),5);
-    await page.locator('#playVersionMenu [data-dropdown-version="26.4"]').click();
-    await page.waitForFunction(() => document.getElementById('selectedVersionLabel').textContent === '26.4');
+    assert.equal(await page.locator('#playVersionMenu .version-dropdown-option').count(),6);
+    await page.locator('#playVersionMenu [data-dropdown-version="26.4.1"]').click();
+    await page.waitForFunction(() => document.getElementById('selectedVersionLabel').textContent === '26.4.1');
     await page.locator('#versionBtn').click();
     await shot('version-menu');
     await page.keyboard.press('Escape');

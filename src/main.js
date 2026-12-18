@@ -33,6 +33,7 @@ const DEFAULT_GAME_VERSION = '26.3';
 const LEGACY_INSTANCE_VERSION = '26.2';
 const CLIENT_PROFILES = Object.freeze({
   '26.4': { label: 'SpectorClient 26.4', modUrl: 'https://spectorclient.com/mod/download', javaMajor: 25, loader: 'fabric' },
+  '26.4.1': { label: 'SpectorClient 26.4.1', modUrl: 'https://spectorclient.com/mod/download', javaMajor: 25, loader: 'fabric' },
   '26.2': { label: 'SpectorClient 26.2', modUrl: 'https://spectorclient.com/mod/download', javaMajor: 25, loader: 'fabric' },
   '26.3': { label: 'SpectorClient 26.3', modUrl: 'https://spectorclient.com/mod/download/26.3', javaMajor: 25, loader: 'fabric' },
   '1.21.11': { label: 'SpectorClient 1.21.11', modUrl: 'https://spectorclient.com/mod/download/1.21.11', javaMajor: 21, loader: 'fabric' },

@@ -1,3 +1,7 @@
+## v1.6.80
+
+Minecraft 26.4.1 is available in Play and Content with Fabric, managed Java 25, and the [SpectorClient mod download](https://spectorclient.com/mod/download).
+
 ## v1.6.79
 
 The release workflow generates notes before creating its draft and protects published releases when a job is retried.
